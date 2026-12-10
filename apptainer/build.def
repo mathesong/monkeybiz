@@ -1,0 +1,33 @@
+# Apptainer image of monkeybiz, built from the published Docker image.
+#
+#   apptainer build monkeybiz.sif apptainer/build.def
+#
+# Equivalent to `apptainer build monkeybiz.sif docker://mathesong/monkeybiz:latest`, with
+# the run script and labels spelled out. For a fixed release, change From to
+# mathesong/monkeybiz:v<VERSION>. To build from an image built locally instead
+# (docker build -f docker/Dockerfile -t monkeybiz:dev .), use
+#   Bootstrap: docker-daemon
+#   From: monkeybiz:dev
+# The image's environment (PATH, TEMPLATEFLOW_HOME, NIPYPE_NO_ET, ...) comes from the
+# Docker image. The FreeSurfer licence key is not in the image: for --hmc-engine
+# freesurfer bind yours, e.g. -B license.txt:/opt/freesurfer/license.txt (the default
+# ANTs engine needs none). See docs/containers.md.
+
+Bootstrap: docker
+From: mathesong/monkeybiz:latest
+
+%runscript
+    exec /opt/conda/envs/monkeybiz/bin/monkeybiz "$@"
+
+%labels
+    org.opencontainers.image.title monkeybiz
+    org.opencontainers.image.description PETPrep-compatible PET preprocessing for macaques
+    org.opencontainers.image.licenses Apache-2.0
+
+%help
+    monkeybiz: PETPrep-compatible PET preprocessing for macaques.
+    apptainer run --containall --net --network none \
+      -B BIDS:/data:ro -B OUT:/out -B WORK:/work \
+      monkeybiz.sif /data /out participant -w /work
+    (add -B license.txt:/opt/freesurfer/license.txt:ro for --hmc-engine freesurfer)
+    Licence notices of the bundled software and template: /opt/licenses.

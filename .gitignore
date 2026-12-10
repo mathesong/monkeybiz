@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# pytest
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# monkeybiz orchestration workspace
+.superpowers/
+
+# TemplateFlow data (populated at container build, not committed)
+monkeybiz/data/templateflow/tpl-*
+
+# work and output directories
+work/
+out/
+
+# local tool state
+.claude/

@@ -1,0 +1,183 @@
+# monkeybiz species layer: rhesus macaque (Macaca mulatta). Same template as cynomolgus;
+# NMT v2 is itself a rhesus population average.
+#
+# Template file stems omit the 'tpl-<id>_res-<index>_' prefix and the extension.
+# An image stem resolves to 'tpl-NMT31Sym_res-<index>_<stem>.nii.gz'; every stem below is
+# taken verbatim from docs/template-inventory.md and checked against the template manifest
+# by the tests. Atlas LUTs are the normalised copies bundled in monkeybiz/data/luts/
+# (written by scripts/normalise_luts.py), given relative to monkeybiz/data/.
+name: rhesus
+species_latin: Macaca mulatta
+# Head radius: the NMT v2 brain mask (tpl-NMT31Sym_res-2_desc-brain_mask) has a mean
+# centroid-to-surface distance of 28.0 mm and a sphere-equivalent radius of 27.9 mm
+# (90.8 mL); rounded up to 30 mm. VERIFY against a published rhesus FD convention.
+head_radius_mm: 30
+brain_volume_ml_range: [70, 120]   # plausibility check; NMT v2 brain mask is 90.8 mL
+# Plausibility check for Atropos (outside it the template-prior segmentation is used).
+# VERIFY: upper bound 0.75 leaves room for a T1w with 1 mm voxels along one axis, where
+# partial volume inflates GM.
+gm_fraction_range: [0.45, 0.75]
+# Largest gap in years between the T1w and the PET acquisitions (acq_time of the
+# *_scans.tsv files) before a warning; the report and the group table show the gap.
+# VERIFY.
+t1w_max_age_years: 5
+
+template:
+  id: NMT31Sym
+  # sha256 of monkeybiz/data/templateflow/MANIFEST.json (the per-file pin of record;
+  # TemplateFlow serves tpl-NMT31Sym from S3 without a versioned commit).
+  revision: "manifest-sha256:bb25f6447780c58c71cd9d76a326535794f77b51272b2f26bc1aaff077cc0235"
+  registration_res_index: 2        # res-2 = 0.5 mm (verified from NIfTI headers)
+  registration_res_mm: 0.5        # checked against the res-2 T1w header at build time
+  # res-2 = 0.5 mm for the atlases and tissue priors warped onto the T1w: 0.5 mm labels
+  # are enough for a 0.5 to 1 mm T1w, and res-1 (0.25 mm, 8 times the voxels) multiplied
+  # the GenericLabel cost for nothing.
+  atlas_res_index: 2
+  t1w: T1w
+  t1w_brain: desc-brain_T1w
+  brain_mask: desc-brain_mask
+  ventricle_mask: desc-ventricles_mask     # covers only some of the ventricles (README)
+  cerebellum_mask: desc-cerebellum_mask    # whole cerebellum, GM plus WM
+  tissue_priors:
+    # NMT v2 ships no probabilistic tissue maps, only this 5-class dseg. The class
+    # values below were derived empirically from the shipped masks (no LUT is shipped):
+    # 1 CSF, 2 cortical GM, 3 subcortical GM, 4 WM, 5 blood vessels. See
+    # docs/template-inventory.md section 3. 'classes' are the three Atropos classes;
+    # the blood vessels are not one: their template label is warped onto the T1w and
+    # becomes label 4 (vessels) of the subject tissue segmentation, taken out of the
+    # Atropos class it overlaps (131 mm3 inside the NMT v2 brain mask).
+    dseg: desc-tissue_dseg
+    classes:
+      GM: [2, 3]
+      WM: [4]
+      CSF: [1]
+    vessels: [5]
+    smoothing_mm: 1.0
+  intermediate_template: null      # optional documentation key, read by nothing
+
+# Per-level 3D files only; the all-levels 4D/5D stacks are never used.
+atlases:
+  - {label: CHARM1, file: atlas-CHARM_desc-level1_dseg, lut: luts/CHARM1.tsv, default: false}
+  - {label: CHARM2, file: atlas-CHARM_desc-level2_dseg, lut: luts/CHARM2.tsv, default: true}
+  - {label: CHARM3, file: atlas-CHARM_desc-level3_dseg, lut: luts/CHARM3.tsv, default: false}
+  - {label: CHARM4, file: atlas-CHARM_desc-level4_dseg, lut: luts/CHARM4.tsv, default: false}
+  - {label: CHARM5, file: atlas-CHARM_desc-level5_dseg, lut: luts/CHARM5.tsv, default: false}
+  - {label: CHARM6, file: atlas-CHARM_desc-level6_dseg, lut: luts/CHARM6.tsv, default: false}
+  - {label: SARM1, file: atlas-SARM_desc-level1_dseg, lut: luts/SARM1.tsv, default: false}
+  - {label: SARM2, file: atlas-SARM_desc-level2_dseg, lut: luts/SARM2.tsv, default: true}
+  - {label: SARM3, file: atlas-SARM_desc-level3_dseg, lut: luts/SARM3.tsv, default: false}
+  - {label: SARM4, file: atlas-SARM_desc-level4_dseg, lut: luts/SARM4.tsv, default: false}
+  - {label: SARM5, file: atlas-SARM_desc-level5_dseg, lut: luts/SARM5.tsv, default: false}
+  - {label: SARM6, file: atlas-SARM_desc-level6_dseg, lut: luts/SARM6.tsv, default: false}
+  # Subject tissue segmentation (1 GM, 2 WM, 3 CSF from Atropos, 4 vessels from the
+  # template), passed through rather than warped. Its TAC file and morph.tsv also
+  # have a 'wholebrain' region (the brain mask).
+  - {label: tissue, file: subject_dseg, lut: luts/tissue.tsv, default: true}
+
+normalisation:
+  # antsRegistration pyramid, coarse to fine, shared by every T1w-to-template stage.
+  shrink_factors: [8, 4, 2, 1]
+  smoothing_sigmas: [3, 2, 1, 0]
+  prior_weight: 0.25
+  # N4BiasFieldCorrection, run twice during brain extraction (unmasked, then in the mask).
+  n4:
+    shrink_factor: 4
+    iterations: [50, 50, 50, 50]          # one entry per fitting level
+    convergence_threshold: 1.0e-7
+    bspline_fitting_distance_mm: 60       # VERIFY; human pipelines use 200 mm
+  # T1w brain to template brain: rigid (MI), affine (MI), SyN (CC). The 'registration'
+  # block (iterations per level, gradient steps, metric settings) takes the defaults of
+  # monkeybiz/conf/schema/species.schema.json; set a key here only to change it.
+  # Quick T1w to template-head registration for brain extraction (antsAI rotation search
+  # at 2 mm, then rigid, affine and SyN, same metrics as above; the template brain mask
+  # comes back through the inverse): runs only the coarsest len(affine_iterations)
+  # pyramid levels. The 'initialisation' search grid (resolution, rotation and translation
+  # steps and ranges, iterations) keeps the schema defaults; its start is set below.
+  brain_extraction:
+    affine_iterations: [1000, 500, 250]
+    syn_iterations: [100, 70, 30]
+    # Dice of the template brain mask carried by the unmasked head registration against
+    # the masked first start: below it a retry and, on the kept start, a warning.
+    # 0.75, tuned on cynomolgus: correct first starts score clearly above it, wrong ones
+    # clearly below.
+    min_head_brain_dice: 0.75           # VERIFY
+    # Masked Mattes MI of the kept start above which an advisory says no start fits.
+    # -0.185, tuned on cynomolgus: correct candidates score below it, wrong ones above.
+    max_masked_mi: -0.185               # VERIFY
+    # The warped template brain mask may lie this fraction of each bound outside
+    # brain_volume_ml_range before the brain extraction is declared failed (it includes a
+    # CSF margin, so a correct one can lie just outside); the final brain mask keeps the
+    # unwidened range.
+    template_mask_margin_frac: 0.1      # VERIFY
+    # Where the T1w head-pose search starts: a copy of the T1w cut to a sphere of
+    # crop_radius_mm around the head cap (the top head_cap_depth_mm of the head mask
+    # along the world superior axis), retried from the crop centre moved by
+    # retry_offsets_mm when the brain extraction is implausible (including a scale
+    # factor outside scale_range or a head/brain Dice below min_head_brain_dice); among
+    # the starts within scale_range (all when none is), the one whose own affine has the
+    # lowest masked Mattes MI is kept (the full-domain MI of the search pose breaks
+    # ties; the mask volume nearest the middle of the range only when no start has a
+    # score), the head registration's affine being the first retry candidate when the
+    # head registration gave a mask. The orientation check's pose starts the search only
+    # after it corrected the header (the plain header start otherwise). The PETref to
+    # T1w search ignores them.
+    initialisation:
+      start: head_cap                     # VERIFY
+      head_cap_depth_mm: 50               # VERIFY
+      crop_radius_mm: 50                  # VERIFY
+      retry_offsets_mm: [[0, 25, 0], [0, -25, 0], [0, 0, 25], [0, 0, -25],
+                           [0, -50, 20]]  # VERIFY
+      # the larger head might want about 1.1 times these offsets, untested
+  atropos:
+    iterations: 5
+    convergence_threshold: 0.0
+    mrf_smoothing: 0.1
+    mrf_radius_vox: 1
+  # Jacobian determinant QC of the SyN field inside the template brain mask: report the
+  # fraction of voxels outside this [min, max] range.
+  jacobian_range: [0.5, 2.0]
+
+# CT skull-interior and CT registration-mask morphology (species.ct_morphology):
+# skull_closing_mm 2, skull_opening_mm 3, t1w_mask_dilation_mm 10 (CT to T1w fixed mask)
+# and ct_head_dilation_mm 10 (PETref to CT frame-check mask) by default (the schema),
+# and the coregistration QC checks of the CT skull interior against the T1w brain mask:
+# min_skull_brain_dice 0.8, skull_to_brain_volume_ratio [0.8, 1.1]; set a key here only
+# to change it.
+
+reference_regions:
+  # Cerebellar grey matter: SARM level 3 label 251 'CbCx' (cerebellar_cortex). SARM does
+  # provide cerebellar GM, so the whole-cerebellum mask is not used here.
+  cerebellum:
+    type: labels
+    description: cerebellar grey matter
+    atlas: SARM3
+    indices: [251]
+    default: true
+  # Whole-brain grey matter from the subject Atropos segmentation (GM = 1).
+  wholegm:
+    type: labels
+    description: whole-brain grey matter
+    atlas: tissue
+    indices: [1]
+    default: true
+  # Centrum semiovale approximation: eroded supratentorial WM above the ventricles.
+  # Erode 1.2 mm, one PET voxel, and keep every component of at least 20 mm3 (both
+  # hemispheres; the largest component alone keeps one hemisphere). VERIFY: the region
+  # is then large enough for the reference rules (settings.reference_min_pet_voxels,
+  # reference_coverage_min_frac, min_volume_mm3). On a 0.5 mm T1w grid 1.0 and 1.2 mm
+  # erode the same two voxels.
+  # min_volume_mm3 50 (VERIFY): at a 1.2 mm erosion the region is tens to a few hundred
+  # mm3; the size rules only mark a region as failed, roughness is advisory.
+  semiovale:
+    type: recipe
+    description: centrum semiovale
+    recipe: semiovale
+    erode_mm: 1.2
+    min_component_mm3: 20
+    wm_probability_min: 0.9
+    above_ventricles: true
+    min_volume_mm3: 50
+    # No 'cerebrum': no NMT v2 atlas labels the cerebral white matter (SARM level 1
+    # 'tel' holds 4 % of it, which leaves this mask empty). Everything above
+    # the template ventricles is supratentorial, so the superior cut is enough.
+    default: true

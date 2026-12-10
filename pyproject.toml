@@ -1,0 +1,69 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "monkeybiz"
+version = "0.0.1"
+description = "PETPrep-compatible PET preprocessing for macaques"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.11"
+dependencies = [
+  "petprep==0.0.10",
+  # Pinned below what petprep's own resolution picks: nitransforms 25.1.0
+  # breaks petprep's ResampleSeries (native resampling), and smriprep 0.20.0
+  # requires nitransforms >= 25. Both pins still satisfy petprep 0.0.10's
+  # own requirements (nitransforms>=24.1.1, smriprep>=0.19.2).
+  "nitransforms==24.1.2",
+  "smriprep==0.19.3",
+  "nipype",
+  "niworkflows",
+  "nireports",
+  "templateflow",
+  "pybids",
+  "nibabel",
+  "numpy",
+  "pandas",
+  "scipy",
+  "scikit-image",
+  "pyyaml",
+  "toml",
+  "jsonschema",
+]
+
+[project.optional-dependencies]
+test = ["pytest", "pytest-cov"]
+dev = ["ruff"]
+
+[project.scripts]
+monkeybiz = "monkeybiz.cli.run:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["monkeybiz*"]
+
+[tool.setuptools.package-data]
+monkeybiz = ["conf/**/*", "data/**/*", "reports/*.yaml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# repo root on sys.path so tests can `from tests.make_synthetic import make_synthetic`
+pythonpath = ["."]
+markers = [
+  "slow: needs FreeSurfer or ANTs and minutes of compute",
+]
+addopts = "-m 'not slow'"
+
+[tool.ruff]
+line-length = 99
+
+[tool.ruff.lint]
+# D1: every public module, class, function and method of the package has a docstring
+# (magic methods excepted); tests and the validation scripts under docs/ are exempt.
+select = ["E", "F", "I", "UP", "B", "D1"]
+ignore = ["D105"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D1"]
+"docs/**" = ["D1"]

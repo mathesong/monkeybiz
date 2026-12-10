@@ -1,0 +1,629 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "monkeybiz settings",
+  "description": "Processing settings of monkeybiz, which a --config JSON file may set, grouped exactly as here (for example {\"hmc\": {\"fwhm_mm\": 3.5}, \"petref\": {\"window_min\": [0, 5]}}). Every key is optional; its 'default' is the built-in value. Precedence: a command-line flag, then the config file, then the default. An unknown key is an error. The effective settings of a run are written to <output>/logs/settings-<sha256>.json. Defaults marked VERIFY were tuned on macaque data; check them for your tracer and scanner.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "hmc": {
+      "description": "Head motion correction: PETPrep's init_pet_hmc_wf (engine freesurfer) or monkeybiz's ANTs robust template (engine ants). Every key has a default (PETPrep's own, except fwhm_mm, scaled to the macaque brain, and enabled, false because the animals are anaesthetised), so a config file sets only what it changes.",
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "properties": {
+        "enabled": {
+          "description": "Run head motion correction. Off by default (anaesthetised animals); identity transforms and zero motion confounds are written when off.",
+          "type": "boolean",
+          "default": false
+        },
+        "fwhm_mm": {
+          "description": "Smoothing FWHM in mm applied to frames before motion estimation (PETPrep --hmc-fwhm). 3.5 mm: PETPrep's default of 10 mm is human-scaled; a macaque brain is about 60 mm across, so a FWHM of 3 to 4 mm suits it.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 3.5
+        },
+        "threshold_frac": {
+          "description": "Fraction of the robust intensity range used to threshold frames when choosing the initial frame. Applied to the HMC thresh node as thresh = 100 * threshold_frac (PETPrep exposes no argument for it; its own default is 20 percent).",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.2
+        },
+        "start_time_s": {
+          "description": "Frames starting before this time (s) are not motion-corrected (PETPrep --hmc-start-time).",
+          "type": "number",
+          "minimum": 0,
+          "default": 120
+        },
+        "init_frame": {
+          "description": "Initial frame index for motion estimation, or 'auto' for the frame with highest uptake (PETPrep --hmc-init-frame).",
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "const": "auto"
+            }
+          ],
+          "default": "auto"
+        },
+        "init_frame_fix": {
+          "description": "Keep the initial frame fixed during robust template estimation (PETPrep --hmc-init-frame-fix).",
+          "type": "boolean",
+          "default": false
+        },
+        "memory_policy": {
+          "description": "PETPrep --hmc-memory-policy: 'auto' enables fixed-frame and subsampling safeguards for high-memory scans (above 40 selected frames or 32 GB), 'off' disables them. They guard mri_robust_template's memory and apply to the FreeSurfer engine only: the ANTs engine (one frame pair per job) iterates unless init_frame_fix, whatever the frame count, and records what the policy would decide in hmc.json (freesurfer_memory_policy).",
+          "enum": ["auto", "off"],
+          "default": "auto"
+        },
+        "engine": {
+          "description": "HMC engine (--hmc-engine). 'ants' (the default): PETPrep's robust-template procedure with numpy/scipy preprocessing and ANTs antsRegistration, needing neither FreeSurfer nor FSL (monkeybiz/workflows/pet/hmc_ants.py). 'freesurfer': PETPrep's own HMC (FSL fslmaths smoothing and threshold, FreeSurfer mri_robust_template; needs a FreeSurfer licence). Both write the same files. The ants engine with the MI metric is the default: a multi-modal metric is not misled by the change of tracer contrast between early and late frames, and on simulated dynamic data with known motion it recovered the motion more accurately than the freesurfer engine, in both the iterated and the fixed-frame mode. 'freesurfer' restores PETPrep's own HMC.",
+          "enum": ["freesurfer", "ants"],
+          "default": "ants"
+        },
+        "ants": {
+          "description": "ANTs HMC engine (hmc.engine: ants). Robust-template loop: every selected frame is registered rigidly to the template, the template becomes the mean of the aligned frames (placed at the mean head position unless init_frame_fix), repeated 'iterations' times. Every key has a default; a config file sets only what it changes.",
+          "type": "object",
+          "additionalProperties": false,
+          "default": {},
+          "properties": {
+            "iterations": {
+              "description": "Template iterations (register every frame to the template, then rebuild the template), mri_robust_template's loop (at most 6 iterations there, stopping earlier when the updates fall below 0.03). 5: enough passes for the frame updates to settle to a few hundredths of a mm (update_warn_mm checks it). With init_frame_fix a single pass is made (mri_robust_template --noit); PETPrep's memory policy does not change this engine's mode (memory_policy).",
+              "type": "integer",
+              "minimum": 1,
+              "default": 5
+            },
+            "init_template": {
+              "description": "Initial template: 'frame' (the frame hmc.init_frame, or the highest-uptake thresholded frame when it is 'auto', as PETPrep's --inittp) or 'mean' (the mean of the selected preprocessed frames, mri_robust_template --inittp 0). init_frame_fix always starts from the frame.",
+              "enum": ["frame", "mean"],
+              "default": "frame"
+            },
+            "iscale": {
+              "description": "Scale every frame's intensity to a common level before averaging into the template (mri_robust_template --iscale, which PETPrep passes): factor = geometric mean of the frame totals / frame total.",
+              "type": "boolean",
+              "default": true
+            },
+            "metric": {
+              "description": "antsRegistration similarity metric. MI (the default; mutual information, identical to Mattes in antsRegistration 2.6.5): the tracer changes the image contrast between early and late frames, which an intensity-difference cost reads as motion. MeanSquares is an intensity-difference cost like mri_robust_template's robust least squares, applied to frames brought to one intensity level (iscale); it agrees most closely with the FreeSurfer engine but is less accurate where the frame contrast changes. CC is local cross-correlation.",
+              "enum": ["MI", "Mattes", "MeanSquares", "CC"],
+              "default": "MI"
+            },
+            "radius_or_number_of_bins": {
+              "description": "Metric parameter: histogram bins for MI and Mattes, neighbourhood radius (voxels) for CC.",
+              "type": "integer",
+              "minimum": 1,
+              "default": 32
+            },
+            "sampling_percentage": {
+              "description": "Fraction of template voxels sampled by the metric: 1 is dense sampling (every voxel, deterministic whatever the random seed); a smaller value is ANTs' Regular sampling (random jitter, so results change with --random-seed).",
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "default": 1.0
+            },
+            "gradient_step": {
+              "description": "Rigid stage gradient step.",
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "default": 0.1
+            },
+            "shrink_factors": {
+              "description": "Shrink factors per level, coarse to fine.",
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "minItems": 1,
+              "default": [4, 2, 1]
+            },
+            "smoothing_sigmas": {
+              "description": "Additional smoothing sigmas per level, coarse to fine, in voxels of the PET frame (on top of hmc.fwhm_mm). Same length as shrink_factors.",
+              "type": "array",
+              "items": {
+                "type": "number",
+                "minimum": 0
+              },
+              "minItems": 1,
+              "default": [2, 1, 0]
+            },
+            "registration_iterations": {
+              "description": "Optimiser iterations per level; same length as shrink_factors.",
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "minItems": 1,
+              "default": [1000, 500, 250]
+            },
+            "convergence_threshold": {
+              "description": "Convergence threshold of each level.",
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "default": 1e-06
+            },
+            "convergence_window": {
+              "description": "Convergence window size (iterations) of each level.",
+              "type": "integer",
+              "minimum": 1,
+              "default": 10
+            },
+            "winsorize_quantiles": {
+              "description": "[lower, upper] intensity quantiles at which both images are winsorised.",
+              "type": "array",
+              "items": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "minItems": 2,
+              "maxItems": 2,
+              "default": [0.005, 0.995]
+            },
+            "mask_dilation_mm": {
+              "description": "Fixed-image mask of every registration pass: the template's non-zero voxels (after the threshold) dilated by this many mm, so the dense metric visits the head and a margin rather than the whole field of view (several times faster, with transforms that differ negligibly from the unmasked registration). null: no mask, as mri_robust_template.",
+              "type": ["number", "null"],
+              "minimum": 0,
+              "default": 6.0
+            },
+            "update_warn_mm": {
+              "description": "Warn (stage hmc) when the mean displacement of the template's intensity centroid between the last two passes exceeds this many mm: the loop had not settled. The update is measured on the recentred transforms, so the last pass (whose transforms are kept as registered, not moved to the mean head position) is not charged with that offset (reported as mean_offset_mm in hmc.json).",
+              "type": "number",
+              "minimum": 0,
+              "default": 0.3
+            }
+          }
+        }
+      }
+    },
+    "petref": {
+      "description": "PET reference image settings. Every key has a default.",
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "properties": {
+        "strategy": {
+          "description": "--petref strategy: PETPrep's auto, template, twa (whole scan), sum or first5min, or monkeybiz's twa-window (the frame-duration-weighted mean of the frames whose midpoints fall within window_min after InjectionStart). The reference is what the PET to T1w coregistration registers and what the report panels show. twa (the default): the whole-scan time-weighted average has the most counts, so the least noise, and shows the head outline as well as the brain, which is the better reference for most tracers. twa-window helps a tracer whose late frames lose structure (late uptake concentrated in a few regions, or nearly uniform): its early frames carry flow-like contrast across the whole brain. A config file that sets window_min without a strategy uses twa-window, as --twa-window does.",
+          "enum": ["twa", "twa-window", "auto", "template", "sum", "first5min"],
+          "default": "twa"
+        },
+        "window_min": {
+          "description": "twa-window: [start, end] in minutes after InjectionStart; the frames whose midpoints fall within it make the reference. Used only by strategy twa-window (with another strategy it is kept but unused; every run's settings file records it). Early frames carry flow-like contrast and structure that the late frames of some tracers lack. The command line's --twa-window overrides it and implies --petref twa-window.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "default": [0, 5]
+        }
+      }
+    },
+    "t1w_orientation": {
+      "description": "Orientation of the T1w (--t1w-orientation): 'header' (default) trusts the header, as PETPrep does. 'auto' checks the header's anatomical labels against the template before brain extraction (24 axis rotations, species.orientation_check) and, when another rotation fits clearly better, uses a working copy of the T1w with the corrected header (qform and sform), with a warning; the raw file is never changed. Use 'auto' when a T1w header may be wrong: a brain mask of a few mL or far above the species brain_volume_ml_range, a template-mask Dice warning, or images from a scanner whose console position was entered wrongly. It costs about 15 s per subject, and on a nearly symmetric head the check can be ambiguous (the header is then kept, with a warning).",
+      "enum": ["header", "auto"],
+      "default": "header"
+    },
+    "ct": {
+      "description": "CT handling for PET to T1w coregistration initialisation.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "available": {
+          "description": "Whether to use a same-session CT: false means never use a CT even if one exists; true means use it when present. A missing or empty CT file is treated as no CT.",
+          "type": "boolean",
+          "default": true
+        },
+        "frame_of_reference": {
+          "description": "How Transform(PETref -> CT) is obtained: 'identity' trusts the headers without a check, 'register' always uses a rigid PETref to CT registration started from the headers, 'assert' runs that registration and uses identity when its displacement from identity is within header_tolerance_mm and header_tolerance_deg, otherwise the registered transform with one warning.",
+          "enum": ["assert", "identity", "register"],
+          "default": "assert"
+        },
+        "header_tolerance_mm": {
+          "description": "'assert' mode: largest translation in mm, at the CT skull-interior centroid, of the rigid PETref to CT registration (fixed mask: the CT head mask) started from the image headers for the headers to be trusted (identity used).",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 2.0
+        },
+        "header_tolerance_deg": {
+          "description": "'assert' mode: largest rotation in degrees of that registration for the headers to be trusted.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 2.0
+        },
+        "hu_window": {
+          "description": "[low, high] Hounsfield-unit window applied to the CT before registration (soft tissue through bone). [-200, 1500] (VERIFY on your CT).",
+          "type": "array",
+          "items": {"type": "number"},
+          "minItems": 2,
+          "maxItems": 2,
+          "default": [-200, 1500]
+        },
+        "downsample_to_mm": {
+          "description": "Target isotropic CT voxel size in mm for registration and for the working grid of the brain-mask clip's cranial cavity. The CT is resampled only when its voxel is finer than this value; a CT that is already this coarse or coarser is used as is.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 1.0
+        },
+        "no_pet_voxel_mm": {
+          "description": "Stands in for the PET voxel size as the unit of the CT to T1w registration's smoothing sigmas when the subject has no PET series (anatomy-only subjects). 1.2: a common PET voxel size, so that an anatomy-only CT is registered with the same parameters as a PET subject scanned at that voxel size.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 1.2
+        },
+        "body_threshold_hu": {
+          "description": "Hounsfield-unit threshold above which a CT voxel is body (not air), for the CT head mask: the largest connected component above it, holes filled, dilated by species.ct_morphology.ct_head_dilation_mm, within the PET field of view. It is the fixed mask of the PETref to CT registration ('assert' and 'register' modes): the head outline constrains that registration, where the uniform skull interior alone does not (with only the skull interior, the result can move by centimetres and tens of degrees between random seeds).",
+          "type": "number",
+          "default": -150
+        },
+        "bone_threshold_hu": {
+          "description": "Hounsfield-unit threshold above which a CT voxel is bone, for the skull-interior mask. It is applied on the original CT grid (thin skull falls below bone values once averaged into coarser voxels) and the bone voxels are carried onto the registration grid. 400: above soft tissue and below the density of macaque skull bone.",
+          "type": "number",
+          "default": 400
+        },
+        "bone_threshold_fallback_hu": {
+          "description": "Lower bone thresholds for the CT to T1w registration's skull-interior mask, tried in turn when the interior at bone_threshold_hu is smaller than the smallest plausible one (the lower ends of species.brain_volume_ml_range and species.ct_morphology.skull_to_brain_volume_ratio multiplied): a thin or low-density skull vault falls partly below bone_threshold_hu and leaves holes, so the interior shrinks to what the remaining bone still encloses, and both the start of the registration (the interior's centroid) and its plausibility check go wrong. The first threshold whose interior reaches that size is kept (the largest interior when none does), recorded as skull_interior in the CT to T1w start record. [300, 200] (VERIFY): a low-density vault that encloses only a few mL at 400 HU usually reaches a plausible interior at 300 or 200 HU, from which the CT to T1w registration finds the right pose.",
+          "type": "array",
+          "items": {"type": "number"},
+          "default": [300, 200]
+        },
+        "registration_starts": {
+          "description": "Starts of the CT to T1w registration (--ct-starts): 'translation' (default) registers once, from the translation that aligns the CT skull-interior centroid with the T1w brain-mask centroid. 'rotated' also registers from the rotated starts of t1w_start_rotations_deg and keeps the best plausible result. Use 'rotated' when the head pose differs by tens of degrees between the PET/CT and the MR; the symptom is a low CT skull Dice warning (species.ct_morphology.min_skull_brain_dice) in the anatomical or coregistration QC. It costs one extra rigid registration per rotated start (four by default, run in parallel), about 5 to 15 minutes per CT.",
+          "enum": ["translation", "rotated"],
+          "default": "translation"
+        },
+        "t1w_start_rotations_deg": {
+          "description": "registration_starts 'rotated': the rotated starts of the CT to T1w registration, besides the centroid translation: each [x, y, z] is a rotation in degrees about the T1w left-right, posterior-anterior and inferior-superior axes through the T1w brain-mask centroid (x applied first), composed with that translation. The same rigid registration runs from every start; among the results whose CT skull interior overlaps the T1w brain mask with at least species.ct_morphology.min_skull_brain_dice (all of them when none does), the one with the best final MI is kept, unless it improves on the translation-only start by less than t1w_start_min_improvement. The head pose of an animal can differ by tens of degrees between the PET/CT and the MR: from the translation only, the registration can stop in a local optimum well short of the true pose, while a start rotated towards that pose reaches it. A start rotated the wrong way can end in a wrong pose with an MI as good, which the Dice screen rejects. An empty list gives the translation-only start.",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {"type": "number"},
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "default": [[-60, 0, 0], [-30, 0, 0], [30, 0, 0], [60, 0, 0]]
+        },
+        "t1w_start_min_improvement": {
+          "description": "registration_starts 'rotated': smallest improvement of the final MI (ANTs metric value, lower is better) over the translation-only start for a rotated start's CT to T1w result to be kept instead. It matters only when the translation-only result is plausible (see t1w_start_rotations_deg). 0.002 (VERIFY): where the translation-only result is right, the rotated starts reach the same pose with an MI that differs by much less than this; a rotated start that finds a better pose improves the MI by more.",
+          "type": "number",
+          "minimum": 0,
+          "default": 0.002
+        }
+      },
+      "default": {}
+    },
+    "coreg": {
+      "description": "Registration settings (antsRegistration, one Rigid stage, plus an Affine stage with dof affine) shared by PETref to T1w, CT to T1w and PETref to CT. Every key has a default; a config file sets only what it changes.",
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "properties": {
+        "dof": {
+          "description": "Degrees of freedom of the PETref to T1w and CT to T1w registrations (--coreg-dof): 'rigid' (6, the default) or 'affine' (12: an Affine stage with the same metric, pyramid, iterations and gradient step after the Rigid stage). Affine is an experimental option for an animal whose T1w predates growth (the head and brain were smaller then), never a default: growth over many years can give scale factors anisotropic beyond affine_max_anisotropy, and an affine also absorbs anything else that looks like a scale, such as the partial-volume blur of a small brain. The PETref to CT frame check stays rigid (one scanner session). With affine both transforms are registered as kind 'affine' (label-safe), their scale factors (singular values of the linear part) are recorded in the QC and shown in the report, and a factor outside affine_scale_range is a warning.",
+          "enum": ["rigid", "affine"],
+          "default": "rigid"
+        },
+        "affine_scale_range": {
+          "description": "dof affine: plausible [min, max] scale factor (singular value of the linear part) of the PETref to T1w and CT to T1w transforms; a factor outside it is a warning (a change that large is more likely a failed registration than growth). A factor above 1 maps the PET (or CT) head larger into the T1w; a T1w taken before growth gives factors below 1. [0.9, 1.1] (VERIFY).",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "default": [0.9, 1.1]
+        },
+        "affine_max_anisotropy": {
+          "description": "dof affine: largest plausible ratio of the largest to the smallest scale factor of an affine transform; above it a warning (growth scales the head about evenly; a stretched axis points to a failed registration). 1.03 (VERIFY).",
+          "type": "number",
+          "minimum": 1,
+          "default": 1.03
+        },
+        "affine_mask_dilation_mm": {
+          "description": "dof affine: dilation in mm of the T1w brain mask used as the fixed mask of the PETref to T1w registration, in place of t1w_mask_dilation_mm. The mask must take in the head outline, which is what constrains the scale: with a 5 mm mask, whose edge cuts through the scalp, the affine registration shrinks the PET. 10 mm (VERIFY).",
+          "type": "number",
+          "minimum": 0,
+          "default": 10.0
+        },
+        "shrink_factors": {
+          "description": "Shrink factors per level, coarse to fine (applied to the fixed image).",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "minItems": 1,
+          "default": [4, 2, 1]
+        },
+        "smoothing_sigmas": {
+          "description": "Smoothing sigmas per level, coarse to fine, in PET voxels (the voxel size in the PET header, mean of the three axes); converted to mm so the schedule is the same whatever the T1w or CT voxel size. Same length as shrink_factors.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          },
+          "minItems": 1,
+          "default": [2, 1, 0]
+        },
+        "metric": {
+          "description": "antsRegistration similarity metric of all three rigid registrations. Keep a multi-modal metric (MI or Mattes): the images are PET, CT and MR.",
+          "enum": ["MI", "Mattes", "CC", "GC", "MeanSquares"],
+          "default": "MI"
+        },
+        "iterations": {
+          "description": "Iterations per level; same length as shrink_factors.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "minItems": 1,
+          "default": [1000, 500, 250]
+        },
+        "radius_or_number_of_bins": {
+          "description": "antsRegistration metric parameter: histogram bins for MI and Mattes, neighbourhood radius (voxels) for CC.",
+          "type": "integer",
+          "minimum": 1,
+          "default": 32
+        },
+        "sampling_percentage": {
+          "description": "Fraction of fixed-image points sampled for the metric: 1 is dense sampling (every voxel of the fixed mask, deterministic), a smaller value is ANTs' Regular sampling (a regular grid with random jitter). 1 by default: with sparse sampling the PET-to-CT registration can move by millimetres between random seeds; the three rigid registrations run on small masked images, so dense sampling costs seconds.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "default": 1.0
+        },
+        "gradient_step": {
+          "description": "Rigid stage gradient step.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 0.1
+        },
+        "convergence_threshold": {
+          "description": "Convergence threshold of each level.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 1e-06
+        },
+        "convergence_window": {
+          "description": "Convergence window size (iterations) of each level.",
+          "type": "integer",
+          "minimum": 1,
+          "default": 10
+        },
+        "winsorize_quantiles": {
+          "description": "[lower, upper] intensity quantiles at which both images are winsorised.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "default": [0.005, 0.995]
+        },
+        "t1w_mask_dilation_mm": {
+          "description": "Dilation in mm of the T1w brain mask used as the fixed mask of the PETref to T1w registration.",
+          "type": "number",
+          "minimum": 0,
+          "default": 5.0
+        },
+        "search_mask_dilation_mm": {
+          "description": "Without a CT: dilation in mm of the T1w brain mask that restricts the antsAI rigid search of the petref against the T1w (the search that starts the PETref to T1w registration; its rotation and translation grid is species.normalisation.brain_extraction.initialisation). The dilated mask takes in the skull and scalp, whose outline is what the whole-head PET shares with the T1w; a mask of 5 or 10 mm does not hold that outline and the search can end on the body. 20 mm: the middle of a working range of about 15 to 30 mm.",
+          "type": "number",
+          "minimum": 0,
+          "default": 20.0
+        },
+        "multistart_shift_mm": {
+          "description": "Without a CT, the multi-start agreement check (the coregistration check that needs no CT): the rigid PETref to T1w registration is rerun from two starts, the antsAI result moved by +- this many mm along the inferior-superior axis and rotated by +-multistart_rot_deg about the left-right axis; the three results must agree within one PET voxel (the mean voxel size in the PET header, at the T1w brain centroid) and multistart_max_disagreement_deg. 6 mm (VERIFY).",
+          "type": "number",
+          "minimum": 0,
+          "default": 6.0
+        },
+        "multistart_rot_deg": {
+          "description": "Rotation in degrees of the two perturbed starts of the multi-start agreement check (see multistart_shift_mm). 6 degrees (VERIFY).",
+          "type": "number",
+          "minimum": 0,
+          "default": 6.0
+        },
+        "multistart_max_disagreement_deg": {
+          "description": "Largest rotation in degrees between any two of the three multi-start results before a warning is written (the translation limit is one PET voxel). 1 degree (VERIFY).",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 1.0
+        },
+        "max_initial_to_final_deg": {
+          "description": "Coregistration QC: largest plausible rotation (degrees) between the initial transform (CT chain or antsAI search) and the final PETref to T1w registration; above it a warning is written (a rigid refinement from a good start moves little; a large rotation means a poor start, from which the result can end centimetres off). 10 degrees (VERIFY).",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 10.0
+        }
+      }
+    },
+    "coreg_contrast_min": {
+      "description": "Coregistration QC, the check that needs no CT: smallest acceptable ratio of the mean petref intensity inside the T1w brain mask (carried onto the PET by the final PETref to T1w transform) to the mean in the 2-voxel shell around it; below it a warning is written (the registration may have missed the brain). A tracer whose brain uptake exceeds the surrounding tissue gives a ratio above 1. With the whole-scan petref (twa, the default strategy) it is a gross-failure detector: it catches a registration that missed the head or the brain, not errors of millimetres to centimetres (a shift of a centimetre can even raise the ratio). 1.03 (VERIFY): set for a tracer with little brain uptake, whose correct registrations give ratios only a little above 1. The value goes with the petref: an early-window petref (petref.strategy twa-window) raises the contrast and allows a stricter minimum, such as 1.5; set the two together. No single minimum flags every error of a few millimetres or degrees, since the ratio differs more between animals than it falls under such errors.",
+      "type": "number",
+      "minimum": 0,
+      "default": 1.03
+    },
+    "surrogate": {
+      "description": "Surrogate T1w for subjects with a CT but no MR, taken from a donor animal (flags --surrogate-anat and --surrogate-subjects; off by default). The registration parameters of the stage are those of coreg and ct, the plausibility guards those of species.ct_morphology. Every key has a default.",
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "properties": {
+        "bridge": {
+          "description": "Which transform links the target CT to a donor's T1w: auto uses the CT-to-CT bridge where a donor has a CT and its CT-to-T1w transform on disk, else CT-to-T1w; ct or t1w force one.",
+          "enum": ["auto", "ct", "t1w"],
+          "default": "auto"
+        },
+        "transform": {
+          "description": "similarity (rigid plus one global scale; the surrogate keeps the donor voxels with a rewritten header) or affine (the surrogate is resampled).",
+          "enum": ["similarity", "affine"],
+          "default": "similarity"
+        },
+        "rank_by": {
+          "description": "cavity_surface_distance: mean symmetric surface distance (mm) between the target's CT cranial cavity carried into donor T1w space and the donor brain mask, lower is better; dice: Dice of the same two masks.",
+          "enum": ["cavity_surface_distance", "dice"],
+          "default": "cavity_surface_distance"
+        },
+        "max_candidates": {
+          "description": "null registers every donor; k keeps the k donors whose brain-mask shape (scale-free principal-axis ratios) is closest to the target cavity's, so size is never the criterion.",
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "const": null
+            }
+          ],
+          "default": null
+        },
+        "scale_range": {
+          "description": "[min, max] of the donor-to-target scale; a candidate outside is rejected. A backstop for gross misregistrations: 0.8 to 1.25 is close to the cube root of the bundled species' brain-volume ranges (linear ratios 0.79 to 1.26 for cynomolgus, 0.83 to 1.20 for rhesus), so a true size difference between two animals of one species stays inside it.",
+          "type": "array",
+          "items": {"type": "number", "exclusiveMinimum": 0},
+          "minItems": 2,
+          "maxItems": 2,
+          "default": [0.8, 1.25]
+        },
+        "max_anisotropy": {
+          "description": "affine only: largest over smallest scale factor; above it a candidate is rejected. 1.15: kept strict because affine is not the recommended transform (similarity is).",
+          "type": "number",
+          "minimum": 1,
+          "default": 1.15
+        }
+      }
+    },
+    "brain_mask_refinement": {
+      "description": "Report thresholds of the brain-mask refinement (the refinement itself is anatomy: species.brain_mask_refinement).",
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "properties": {
+        "advisory_removed_frac": {
+          "description": "An advisory (stage brainmask, shown, not counted as a warning, never refusing the clip) is written when the CT skull clip removes more than this fraction of the tissue-refined brain mask: the brain-extraction registration put that much of the mask outside the skull (the mask before the clip was displaced or oversized), or the CT to T1w registration is off (check the Brain mask and Spatial normalisation panels and ct_registration_check in brainmask_qc.json). 0.05 (VERIFY): with species.brain_mask_refinement.cavity_regrowth_mm 16, the clip removes a few percent at most of a correct mask and more of an oversized or displaced one.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.05
+        }
+      }
+    },
+    "motion_check": {
+      "description": "Head-drift measurement when head motion correction is off (the default): a few frames spread over the scan are registered rigidly to the PET reference (the same smoothing as the HMC, single-threaded; the series is not resampled) and the largest displacement of any brain-mask voxel (translation and rotation combined, as framewise displacement combines them) and the largest rotation are reported (stage motion_check_wf); above max_displacement_mm or max_rotation_deg an advisory describes the drift, above warn_displacement_mm a counted warning. Every key has a default.",
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "properties": {
+        "n_frames": {
+          "description": "Frames registered, spread evenly by index from the first frame whose midpoint follows hmc.start_time_s to the last frame. 4 (VERIFY): a few single-threaded rigid registrations.",
+          "type": "integer",
+          "minimum": 1,
+          "default": 4
+        },
+        "max_displacement_mm": {
+          "description": "Largest displacement in mm of any voxel of the brain mask (the T1w brain mask on the PET grid) under a checked frame's registration to the PET reference before an advisory is written (shown in the Summary and the group table, not counted in n_warnings). 1.2 mm, one PET voxel of a 1.2 mm scanner (VERIFY; about one PET voxel of your scanner): beyond it late frames are blurred against the atlas regions. It is a displacement from the reference, not a frame-to-frame FD, so fd_threshold_mm does not apply. warn_displacement_mm must be at least this value.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 1.2
+        },
+        "max_rotation_deg": {
+          "description": "Largest rotation in degrees of a checked frame before an advisory is written. 2 degrees (VERIFY): at the 30 mm head radius about 1 mm, so max_displacement_mm usually triggers first.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 2.0
+        },
+        "warn_displacement_mm": {
+          "description": "Largest brain-voxel displacement in mm (as max_displacement_mm) above which the drift is a counted warning rather than an advisory: the late frames are well off the atlas regions and the TACs of small regions are affected. At least max_displacement_mm. 2.0 mm (VERIFY).",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 2.0
+        },
+        "metric": {
+          "description": "antsRegistration similarity metric of the check. MI (mutual information): the reference (an early-window average by default) has a different contrast from late frames. The sampling follows hmc.ants.sampling_percentage.",
+          "enum": ["MI", "Mattes", "MeanSquares", "CC"],
+          "default": "MI"
+        }
+      }
+    },
+    "late_frames": {
+      "description": "Checks of the late frames, those whose midpoint is at least after_s after InjectionStart (as petref.window_min; from TimeZero, with a warning, when the sidecar lacks InjectionStart), where the kinetics change slowly: the frame-anomaly check on the whole-brain mean (the whole-brain TAC, label-wholebrain_desc-preproc_tacs.tsv, inside the T1w brain mask on the PET grid; stage frame_anomaly) and the roughness of each reference-region TAC (stage tacs). Every key has a default. There is no late-rise check: a late rise is expected after a bolus infusion.",
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "properties": {
+        "after_s": {
+          "description": "Frames whose midpoint is at least this many seconds after InjectionStart are late frames. 1800 s (30 min): early frames change quickly after the injection, a genuine curvature rather than noise.",
+          "type": "number",
+          "minimum": 0,
+          "default": 1800
+        },
+        "max_step_frac": {
+          "description": "Frame-anomaly check: largest relative residual of a late frame's whole-brain mean from the value its neighbouring late frames predict (a straight line in log space, least-squares fitted over the time of up to two unflagged late frames on each side, the frame itself left out and robust to one bad neighbour; every late frame is checked, the worst one flagged first; with fewer than 4 late frames the step check is not run and the QC says so). 0.25 (VERIFY): normal late frames lie within a few percent of their prediction, even where consecutive frames differ by more, while a truncated or corrupted frame falls tens of percent off it.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 0.25
+        },
+        "max_roughness": {
+          "description": "Largest acceptable roughness of a reference-region TAC over the late frames: the RMS of the second differences of its values divided by their mean (a smooth curve gives about 0; independent frame noise of relative size f gives about 2.4 f). Recorded as Roughness in the TAC sidecar and in qc.json; above it an advisory (stage tacs; shown in the report and the group table, not counted in n_warnings: a reference TAC can be smoothed before modelling, and a reference region is often not used when blood data exist), not written for a region that already failed its volume or coverage check. 0.1 (VERIFY).",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 0.1
+        },
+        "roughness_single_frame_share": {
+          "description": "When the largest second difference makes more than this share of the sum of squares, one frame drives the roughness and the advisory is one sentence naming that frame and pointing at the frame-anomaly warning (the full values stay in the sidecar). 0.8 (VERIFY): a single bad frame, such as a truncated last frame, makes nearly all of the roughness, while noise spread over the curve gives much smaller shares.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "default": 0.8
+        }
+      }
+    },
+    "coverage_min_frac": {
+      "description": "Regions whose PET-grid volume divided by anatomical volume falls below this fraction are flagged as low coverage.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "default": 0.5
+    },
+    "min_pet_voxels": {
+      "description": "Regions with fewer PET voxels than this are flagged as low coverage.",
+      "type": "integer",
+      "minimum": 0,
+      "default": 10
+    },
+    "reference_coverage_min_frac": {
+      "description": "Coverage rule of the reference regions (stricter than coverage_min_frac: a reference TAC is the denominator of every outcome): a reference region whose PET-grid volume divided by its anatomical volume falls below this fraction is flagged, in the reference-region coverage table, the TAC sidecar Warnings, the report and the group table. 0.7 (VERIFY): an eroded reference region one or two PET voxels thick loses some volume to the label resampling even when the registration is right, while a field of view that crops the region loses far more, which the atlas rule (coverage_min_frac 0.5) can let through.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "default": 0.7
+    },
+    "reference_min_pet_voxels": {
+      "description": "Reference regions with fewer PET voxels than this are flagged as failed (as reference_coverage_min_frac). 20 (VERIFY) at 1.2 mm PET voxels, 35 mm3: a size below which a reference TAC is dominated by noise. Small regions give rough late-frame TACs (an advisory, not a failure), which can be smoothed before modelling.",
+      "type": "integer",
+      "minimum": 0,
+      "default": 20
+    },
+    "fd_threshold_mm": {
+      "description": "Framewise displacement threshold in mm (after rotation-to-mm conversion with the species head radius) above which a frame is flagged.",
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "default": 0.5
+    },
+    "dvars_threshold": {
+      "description": "Standardised DVARS threshold above which a frame is flagged as a motion outlier (PETPrep --dvars-spike-threshold, default 1.5).",
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "default": 1.5
+    }
+  }
+}

@@ -1,0 +1,127 @@
+# Test-only species layer for the synthetic phantom (tests/test_end_to_end_synthetic.py).
+# The template block and normalisation are cynomolgus.yaml's; the test points
+# TEMPLATEFLOW_HOME at a phantom tpl-NMT31Sym made from the synthetic head
+# (tests/test_anat_synthetic.py::_phantom_templateflow), because the phantom's nested
+# ellipsoids are not macaque anatomy. Atlases: the subject tissue segmentation and a
+# phantom atlas whose labels are the synthetic compartments (csf, gm, wm, striatum, tiny),
+# written into the phantom template by the test. Reference regions: labels only.
+
+name: synthetic
+species_latin: Macaca fascicularis
+head_radius_mm: 30                 # VERIFY from T1w; FD rotation-to-mm conversion
+brain_volume_ml_range: [20, 40]    # covers the phantom brain (26.5 mL); plausibility check for brain extraction
+gm_fraction_range: [0.45, 0.70]    # plausibility check for Atropos
+
+template:
+  id: NMT31Sym
+  # sha256 of monkeybiz/data/templateflow/MANIFEST.json (the per-file pin of record;
+  # TemplateFlow serves tpl-NMT31Sym from S3 without a versioned commit).
+  revision: "manifest-sha256:bb25f6447780c58c71cd9d76a326535794f77b51272b2f26bc1aaff077cc0235"
+  registration_res_index: 2
+  registration_res_mm: 1.0         # the phantom template has the synthetic T1w's 1 mm voxels
+  atlas_res_index: 2               # as cynomolgus.yaml: 0.5 mm label warps
+  t1w: T1w
+  t1w_brain: desc-brain_T1w
+  brain_mask: desc-brain_mask
+  ventricle_mask: desc-ventricles_mask     # covers only some of the ventricles (README)
+  cerebellum_mask: desc-cerebellum_mask    # whole cerebellum, GM plus WM
+  tissue_priors:
+    # NMT v2 ships no probabilistic tissue maps, only this 5-class dseg. The class
+    # values below were derived empirically from the shipped masks (no LUT is shipped):
+    # 1 CSF, 2 cortical GM, 3 subcortical GM, 4 WM, 5 blood vessels. See
+    # docs/template-inventory.md section 3. 'classes' are the three Atropos classes;
+    # the blood vessels are not one: their template label is warped onto the T1w and
+    # becomes label 4 (vessels) of the subject tissue segmentation, taken out of the
+    # Atropos class it overlaps (131 mm3 inside the NMT v2 brain mask).
+    dseg: desc-tissue_dseg
+    classes:
+      GM: [2, 3]
+      WM: [4]
+      CSF: [1]
+    vessels: [5]
+    smoothing_mm: 1.0
+  intermediate_template: null
+
+atlases:
+  # The phantom compartments as a template atlas (tpl-NMT31Sym_res-1_atlas-PHANTOM_dseg,
+  # written by the test); LUT relative to monkeybiz/data/ like every species LUT.
+  - {label: phantom, file: atlas-PHANTOM_dseg, lut: ../../tests/data/phantom_lut.tsv, default: true}
+  # Subject tissue segmentation (1 GM, 2 WM, 3 CSF from Atropos, 4 vessels from the
+  # template), passed through rather than warped. Its TAC file and morph.tsv also
+  # have a 'wholebrain' region (the brain mask).
+  - {label: tissue, file: subject_dseg, lut: luts/tissue.tsv, default: true}
+
+normalisation:
+  # antsRegistration pyramid, coarse to fine, shared by every T1w-to-template stage.
+  shrink_factors: [8, 4, 2, 1]
+  smoothing_sigmas: [3, 2, 1, 0]
+  prior_weight: 0.25
+  # N4BiasFieldCorrection, run twice during brain extraction (unmasked, then in the mask).
+  n4:
+    shrink_factor: 4
+    iterations: [50, 50, 50, 50]          # one entry per fitting level
+    convergence_threshold: 1.0e-7
+    bspline_fitting_distance_mm: 60       # VERIFY; human pipelines use 200 mm
+  # T1w brain to template brain: rigid (MI), affine (MI), SyN (CC); one iteration count
+  # per pyramid level.
+  registration:
+    rigid_iterations: [1000, 500, 250, 100]
+    affine_iterations: [1000, 500, 250, 100]
+    syn_iterations: [100, 70, 50, 20]
+    linear_gradient_step: 0.1
+    syn_gradient_step: 0.1
+    syn_update_variance: 3.0
+    syn_total_variance: 0.0
+    mi_bins: 32
+    mi_sampling_percentage: 0.25
+    cc_radius: 4
+    convergence_threshold: 1.0e-6
+    convergence_window: 10
+    winsorize_quantiles: [0.005, 0.995]
+  # Quick T1w to template-head registration for brain extraction (antsAI rotation search
+  # at 2 mm, then rigid, affine and SyN, same metrics as above; the template brain mask
+  # comes back through the inverse): runs only the coarsest len(affine_iterations)
+  # pyramid levels. The 'initialisation' search grid (resolution, rotation and translation
+  # steps and ranges, iterations) keeps the schema defaults; its start is set below.
+  brain_extraction:
+    affine_iterations: [1000, 500, 250]
+    syn_iterations: [100, 70, 30]
+    # Where the T1w head-pose search starts: a copy of the T1w cut to a sphere of
+    # crop_radius_mm around the head cap (the top head_cap_depth_mm of the head mask along
+    # the world superior axis), retried from the crop centre moved by retry_offsets_mm
+    # when the brain extraction is implausible. The PETref to T1w search ignores them.
+    initialisation:
+      start: head_cap                     # VERIFY
+      head_cap_depth_mm: 50               # VERIFY
+      crop_radius_mm: 50                  # VERIFY
+      # no retry: retries would only add time to the synthetic runs
+      retry_offsets_mm: []
+  atropos:
+    iterations: 5
+    convergence_threshold: 0.0
+    mrf_smoothing: 0.1
+    mrf_radius_vox: 1
+  # Jacobian determinant QC of the SyN field inside the template brain mask: report the
+  # fraction of voxels outside this [min, max] range.
+  jacobian_range: [0.5, 2.0]
+
+# The orientation check (the e2e run with --t1w-orientation auto) finds the identity on the
+# phantom against its own template with a full-domain MI margin of about 0.08; a minimum
+# above it keeps that run on the ambiguous path, which the e2e test pins (header kept,
+# one warning, recorded in every sidecar). The other keys keep the schema defaults.
+orientation_check:
+  min_margin: 1.0
+
+reference_regions:
+  # Whole-brain grey matter from the subject segmentation (GM = 1).
+  wholegm:
+    type: labels
+    atlas: tissue
+    indices: [1]
+    default: true
+  # White matter from the subject segmentation (WM = 2).
+  whitematter:
+    type: labels
+    atlas: tissue
+    indices: [2]
+    default: true

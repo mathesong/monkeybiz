@@ -1,0 +1,22 @@
+# Build context for docker/Dockerfile: the package, its data and the docs the image
+# copies licence notices from. Nothing large and nothing local.
+.git
+.gitignore
+.superpowers
+.claude
+temp
+work
+out
+build
+dist
+# The monkeybiz-docker wrapper runs on the host, not in the image
+wrapper
+apptainer/*.sif
+*.sif
+**/__pycache__
+**/*.py[cod]
+*.egg-info
+.pytest_cache
+.ruff_cache
+.coverage
+htmlcov

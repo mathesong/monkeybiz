@@ -1,0 +1,8 @@
+{
+  "_comment": "Path patterns tried before niworkflows' nipreps.json ones by monkeybiz.interfaces.bids.DerivativesDataSink. niworkflows 1.15 has no pet-datatype pattern for dseg images, for masks with a label entity (the label is silently dropped) or for the coverage suffix. Entity order follows the neighbouring nipreps patterns: label before desc, and the custom seg entity inserted by the sink right before the suffix (so desc-preproc_seg-<atlas>_dseg, as PETPrep writes its anatomical dseg).",
+  "patterns": [
+    "sub-{subject}[/ses-{session}]/{datatype<pet>|pet}/sub-{subject}[_ses-{session}][_hash-{hash}][_task-{task}][_acq-{acquisition}][_ce-{ceagent}][_trc-{tracer}][_rec-{reconstruction}][_run-{run}][_space-{space}][_cohort-{cohort}][_res-{resolution}][_desc-{desc}]_{suffix<dseg>|dseg}{extension<.nii|.nii.gz|.json>|.nii.gz}",
+    "sub-{subject}[/ses-{session}]/{datatype<pet>|pet}/sub-{subject}[_ses-{session}][_hash-{hash}][_task-{task}][_acq-{acquisition}][_ce-{ceagent}][_trc-{tracer}][_rec-{reconstruction}][_run-{run}][_space-{space}][_cohort-{cohort}][_res-{resolution}]_label-{label}_desc-{desc}_{suffix<mask>|mask}{extension<.nii|.nii.gz|.json>|.nii.gz}",
+    "sub-{subject}[/ses-{session}]/{datatype<pet>|pet}/sub-{subject}[_ses-{session}][_hash-{hash}][_task-{task}][_acq-{acquisition}][_ce-{ceagent}][_trc-{tracer}][_rec-{reconstruction}][_run-{run}][_space-{space}][_cohort-{cohort}][_label-{label}][_desc-{desc}]_{suffix<coverage>|coverage}{extension<.tsv|.json>|.tsv}"
+  ]
+}

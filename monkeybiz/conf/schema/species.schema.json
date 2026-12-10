@@ -1,0 +1,634 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "monkeybiz species definition",
+  "description": "Biology and template settings for one species. Template file stems omit the 'tpl-<id>_res-<index>_' prefix and the extension: an image stem resolves to 'tpl-<id>_res-<index>_<stem>.nii.gz' inside the TemplateFlow template directory. Atlas LUTs are bundled TSV files (see atlases[].lut). Keys with a 'default' may be left out of the YAML; the loader fills them in before validation.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "species_latin",
+    "head_radius_mm",
+    "brain_volume_ml_range",
+    "gm_fraction_range",
+    "template",
+    "atlases",
+    "normalisation",
+    "reference_regions"
+  ],
+  "properties": {
+    "name": {
+      "description": "Short species name used in reports and dataset_description.json (for example 'cynomolgus').",
+      "type": "string",
+      "minLength": 1
+    },
+    "species_latin": {
+      "description": "Latin binomial of the species (for example 'Macaca fascicularis').",
+      "type": "string",
+      "minLength": 1
+    },
+    "head_radius_mm": {
+      "description": "Head radius in mm used to convert rotations to displacement for framewise displacement (FD).",
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "brain_volume_ml_range": {
+      "description": "Plausible [min, max] brain volume in mL; brain extraction outside this range raises a warning.",
+      "$ref": "#/$defs/range"
+    },
+    "gm_fraction_range": {
+      "description": "Plausible [min, max] grey-matter fraction, GM / (GM + WM + CSF) within the brain mask, the blood vessels (template.tissue_priors.vessels, their own label) excluded from numerator and denominator; Atropos results outside this range fall back to the template-prior segmentation (unless force_atropos).",
+      "$ref": "#/$defs/range"
+    },
+    "force_atropos": {
+      "description": "Use the Atropos segmentation even when its GM fraction is outside gm_fraction_range (the warning is still recorded); an Atropos failure then stops the run instead of falling back to the template-prior segmentation. Set by --force-atropos, for old or unusual T1w images.",
+      "type": "boolean",
+      "default": false
+    },
+    "t1w_max_age_years": {
+      "description": "Largest plausible gap in years between the T1w's acquisition and the PET's (acq_time of the *_scans.tsv files; for a T1w without a row, its JSON sidecar's AcquisitionDateTime; either direction); above it a warning (stage t1w_age) says the head and brain may have changed since the MR image (growth in young animals, atrophy in old ones); it is an advisory in the reports (shown, not counted as a warning). The gap is recorded as T1wAgeAtPetYears in the session qc.json, the anatomical sidecars, the report and the group table (t1w_age_years). 5 years (VERIFY).",
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "default": 5
+    },
+    "template": {
+      "description": "Standard-space template and the template files monkeybiz uses.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "revision",
+        "registration_res_index",
+        "registration_res_mm",
+        "atlas_res_index",
+        "t1w",
+        "t1w_brain",
+        "brain_mask",
+        "ventricle_mask",
+        "cerebellum_mask",
+        "tissue_priors"
+      ],
+      "properties": {
+        "id": {
+          "description": "TemplateFlow template identifier without the 'tpl-' prefix (for example 'NMT31Sym').",
+          "type": "string",
+          "minLength": 1
+        },
+        "revision": {
+          "description": "Pinned template revision recorded in derivative sidecars. For tpl-NMT31Sym this is the sha256 of monkeybiz/data/templateflow/MANIFEST.json, the per-file manifest that pins the template.",
+          "type": "string",
+          "minLength": 1
+        },
+        "registration_res_index": {
+          "description": "TemplateFlow 'res' entity (an index, not mm) of the template volumes used for registration.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "registration_res_mm": {
+          "description": "Expected isotropic voxel size in mm of the registration-resolution template (registration_res_index); checked against the voxel size of the resolved template T1w when the workflow is built, and a mismatch stops the run.",
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "atlas_res_index": {
+          "description": "TemplateFlow 'res' entity of the volumes from which atlases and tissue priors are warped (the finest available).",
+          "type": "integer",
+          "minimum": 1
+        },
+        "t1w": {
+          "description": "Stem of the whole-head template T1w.",
+          "$ref": "#/$defs/stem"
+        },
+        "t1w_brain": {
+          "description": "Stem of the skull-stripped template T1w.",
+          "$ref": "#/$defs/stem"
+        },
+        "brain_mask": {
+          "description": "Stem of the binary template brain mask.",
+          "$ref": "#/$defs/stem"
+        },
+        "ventricle_mask": {
+          "description": "Stem of the binary template ventricle mask (used by the semiovale recipe).",
+          "$ref": "#/$defs/stem"
+        },
+        "cerebellum_mask": {
+          "description": "Stem of the binary whole-cerebellum template mask.",
+          "$ref": "#/$defs/stem"
+        },
+        "tissue_priors": {
+          "description": "How the three Atropos tissue priors are built from the template's categorical tissue segmentation: binarise the listed dseg values per tissue, Gaussian-smooth by smoothing_mm, renormalise to sum to one inside the template brain mask. The blood vessels (vessels) are not an Atropos class: their template label is warped onto the T1w.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["dseg", "classes", "vessels", "smoothing_mm"],
+          "properties": {
+            "dseg": {
+              "description": "Stem of the template categorical tissue segmentation.",
+              "$ref": "#/$defs/stem"
+            },
+            "classes": {
+              "description": "Template dseg values that make up each Atropos tissue class. Key order is irrelevant; Atropos classes are always GM, WM, CSF (subject dseg labels 1, 2, 3). A value listed under vessels belongs to no class here (its voxels take their priors from the neighbouring classes).",
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["GM", "WM", "CSF"],
+              "properties": {
+                "GM": {"description": "Template dseg values counted as grey matter.", "$ref": "#/$defs/indices"},
+                "WM": {"description": "Template dseg values counted as white matter.", "$ref": "#/$defs/indices"},
+                "CSF": {"description": "Template dseg values counted as cerebrospinal fluid (not the blood vessels, which are their own label).", "$ref": "#/$defs/indices"}
+              }
+            },
+            "vessels": {
+              "description": "Template dseg values of the blood vessels. They are warped onto the T1w (GenericLabel, through the template-to-T1w transform) and, inside the brain mask, become label 4 (vessels) of the subject tissue segmentation, taken out of whichever Atropos (or template-prior) class they overlap, so the segmentation stays a partition. The vessels get their own TAC column and morph.tsv row and are excluded from the grey-matter fraction (gm_fraction_range).",
+              "$ref": "#/$defs/indices"
+            },
+            "smoothing_mm": {
+              "description": "Gaussian smoothing FWHM in mm applied to each binarised class before renormalisation.",
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        },
+        "intermediate_template": {
+          "description": "Optional documentation key: an intermediate template identifier for a future two-step normalisation. Read by nothing; normalisation is always direct to the template.",
+          "type": ["string", "null"]
+        }
+      }
+    },
+    "atlases": {
+      "description": "Label images available for morphometry and TACs, selectable with --seg.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "description": "One atlas.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["label", "file", "lut", "default"],
+        "properties": {
+          "label": {
+            "description": "Atlas label used in the 'seg-<label>' entity and on the command line; must be unique and alphanumeric.",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9]+$"
+          },
+          "file": {
+            "description": "Template image stem resolved at atlas_res_index, or 'subject_dseg' for the subject's own Atropos segmentation.",
+            "$ref": "#/$defs/stem"
+          },
+          "lut": {
+            "description": "Look-up table: path to a tab-separated file with columns index, name, abbreviation, relative to the monkeybiz package data directory (monkeybiz/data/, for example 'luts/CHARM2.tsv'); an absolute path is used as is. The loader resolves every atlas LUT, bundled or subject, by this one rule (monkeybiz.conf.resolve_lut). The name column becomes the TAC column and morph.tsv region name.",
+            "type": "string",
+            "pattern": "\\.tsv$"
+          },
+          "default": {
+            "description": "Whether the atlas is processed when --seg is not given.",
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "normalisation": {
+      "description": "T1w N4 bias correction, brain extraction, T1w to template registration, Atropos and Jacobian QC settings.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "shrink_factors",
+        "smoothing_sigmas",
+        "prior_weight",
+        "n4",
+        "brain_extraction",
+        "atropos",
+        "jacobian_range"
+      ],
+      "properties": {
+        "shrink_factors": {
+          "description": "antsRegistration shrink factors per level, coarse to fine.",
+          "$ref": "#/$defs/levels_int"
+        },
+        "smoothing_sigmas": {
+          "description": "antsRegistration smoothing sigmas (voxels) per level; same length as shrink_factors.",
+          "$ref": "#/$defs/levels_num"
+        },
+        "prior_weight": {
+          "description": "Atropos prior weighting (0 = ignore priors, 1 = priors only).",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "n4": {
+          "description": "ANTs N4BiasFieldCorrection settings, used twice during brain extraction (on the raw T1w, then within the brain mask).",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["shrink_factor", "iterations", "convergence_threshold", "bspline_fitting_distance_mm"],
+          "properties": {
+            "shrink_factor": {"description": "N4 shrink factor (-s).", "type": "integer", "minimum": 1},
+            "iterations": {"description": "Iterations per fitting level; the list length is the number of levels (-c [i1xi2x...]).", "$ref": "#/$defs/levels_int"},
+            "convergence_threshold": {"description": "N4 convergence threshold (-c [..., threshold]).", "type": "number", "minimum": 0},
+            "bspline_fitting_distance_mm": {"description": "B-spline mesh spacing in mm for the bias field (-b [distance]).", "type": "number", "exclusiveMinimum": 0}
+          }
+        },
+        "registration": {
+          "description": "antsRegistration of the brain-extracted T1w (moving) to the template brain (fixed): rigid and affine stages with MI and a SyN stage with CC, all on the shrink_factors/smoothing_sigmas pyramid. The metric, convergence and SyN settings are shared with the brain-extraction registration. Every key has a default; the iteration defaults have four levels, so a pyramid of another length sets all three iteration lists.",
+          "type": "object",
+          "additionalProperties": false,
+          "default": {},
+          "properties": {
+            "rigid_iterations": {"description": "Rigid-stage iterations per pyramid level; same length as shrink_factors.", "$ref": "#/$defs/levels_int", "default": [1000, 500, 250, 100]},
+            "affine_iterations": {"description": "Affine-stage iterations per pyramid level; same length as shrink_factors.", "$ref": "#/$defs/levels_int", "default": [1000, 500, 250, 100]},
+            "syn_iterations": {"description": "SyN-stage iterations per pyramid level; same length as shrink_factors.", "$ref": "#/$defs/levels_int", "default": [100, 70, 50, 20]},
+            "linear_gradient_step": {"description": "Gradient step of the rigid and affine stages (Rigid[step], Affine[step]).", "type": "number", "exclusiveMinimum": 0, "default": 0.1},
+            "syn_gradient_step": {"description": "SyN gradient step (SyN[step, ., .]).", "type": "number", "exclusiveMinimum": 0, "default": 0.1},
+            "syn_update_variance": {"description": "SyN update field variance in voxel space (SyN[., update, .]).", "type": "number", "minimum": 0, "default": 3.0},
+            "syn_total_variance": {"description": "SyN total field variance in voxel space (SyN[., ., total]).", "type": "number", "minimum": 0, "default": 0.0},
+            "mi_bins": {"description": "Number of histogram bins of the MI metric (linear stages).", "type": "integer", "minimum": 1, "default": 32},
+            "mi_sampling_percentage": {"description": "Fraction of voxels sampled by the MI metric: 1 is dense sampling (every voxel, deterministic), a smaller value is ANTs' Regular sampling (jittered by the random seed). 1 by default: with sparse sampling the brain mask can change by several mL between random seeds, and dense sampling costs little extra time (the SyN stage dominates).", "type": "number", "exclusiveMinimum": 0, "maximum": 1, "default": 1.0},
+            "cc_radius": {"description": "Neighbourhood radius in voxels of the CC metric (SyN stage).", "type": "integer", "minimum": 1, "default": 4},
+            "convergence_threshold": {"description": "Convergence threshold of every stage (-c [..., threshold, window]).", "type": "number", "exclusiveMinimum": 0, "default": 1.0e-6},
+            "convergence_window": {"description": "Convergence window size of every stage.", "type": "integer", "minimum": 1, "default": 10},
+            "winsorize_quantiles": {"description": "[lower, upper] intensity quantiles for winsorising both images (--winsorize-image-intensities).", "$ref": "#/$defs/range", "default": [0.005, 0.995]}
+          }
+        },
+        "brain_extraction": {
+          "description": "Quick registration of the N4-corrected T1w (moving) to the template whole-head T1w (fixed) whose inverse carries the template brain mask onto the T1w: a rotation and translation search (antsAI, 'initialisation'), then rigid and affine (MI) and SyN (CC) stages with the registration block's metric, convergence and SyN settings, run on only the coarsest N levels of the pyramid, where N is the length of the iteration lists. The template is the fixed image so that the metric is computed over the template's tight head field of view, not over the T1w's head, face and neck.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["affine_iterations", "syn_iterations"],
+          "properties": {
+            "affine_iterations": {"description": "Rigid- and affine-stage iterations for the coarsest levels; same length as syn_iterations, at most as long as shrink_factors.", "$ref": "#/$defs/levels_int"},
+            "syn_iterations": {"description": "SyN-stage iterations for the coarsest levels; same length as affine_iterations.", "$ref": "#/$defs/levels_int"},
+            "scale_range": {
+              "description": "Plausible [min, max] scale factor (singular value of the linear part) of the quick registration's affine, which maps template points to T1w points (below 1: the T1w head is smaller than the template's). Recorded in brain_volume_qc.json (quick_registration_scale_factors); a factor outside the range is a retry reason (retry_offsets_mm) and, on the start kept, a warning (stage brain_extraction): the template brain mask was carried onto the T1w at the wrong size (doubled anatomical volumes are a factor of about 1.26 per axis). [0.8, 1.25] (VERIFY). The cynomolgus definition sets [0.8, 1.05]: with its 3 mm fixed mask, correct quick registrations stay close to 1 and an over-scaled start goes to the retry.",
+              "type": "array",
+              "items": {"type": "number", "exclusiveMinimum": 0},
+              "minItems": 2,
+              "maxItems": 2,
+              "default": [0.8, 1.25]
+            },
+            "fixed_mask_dilation_mm": {"description": "The quick registration runs, in every stage, with a fixed mask: the template brain mask dilated by this distance (mm; 0: undilated). Unmasked, the mutual information can stretch the template brain through the dark skull band into the scalp and temporal muscle over the vertex on animals with a thick scalp. Default 5 (VERIFY); 0 to 5 mm work, 10 mm lets the scalp back in. The cynomolgus definition sets 3 (VERIFY): a smaller margin over-scales less often on thick scalps, and a start that still over-scales is caught by the scale retry (scale_range, retry_offsets_mm). The quick registration runs single-threaded, so its result does not depend on the thread count.", "type": "number", "minimum": 0, "default": 5},
+            "max_head_brain_det_ratio": {"description": "Head-versus-brain check: an unmasked rigid plus affine registration of the T1w to the template whole head runs beside the masked quick registration, from the same start; the ratio of its affine's determinant to the quick registration's affine determinant (template to T1w) above this value is an advisory (stage brain_extraction; not counted and not refusing --anat-derivatives reuse): the whole-head fit scales the template more than the brain fit, as it does on a thick scalp, so check the vertex panel for scalp or muscle inside the mask. Not run when a retry start won (the head registration ran from the first start). 1.10 (VERIFY): the ratio is close to 1 when both fits agree and clearly above it when the unmasked fit over-scales the template.", "type": "number", "exclusiveMinimum": 1, "default": 1.10},
+            "min_head_brain_dice": {"description": "Head-versus-brain agreement of the first start: the Dice overlap of the template brain mask carried into T1w space by the unmasked head registration's affine and by the masked quick registration's affine of the first start. Below this value the quick registration is retried from the other starts and, when the kept start is still below it, a counted brain_extraction warning refuses --anat-derivatives reuse. 0.75 (VERIFY): correct first starts score clearly above it, wrong ones clearly below.", "type": "number", "exclusiveMinimum": 0, "maximum": 1, "default": 0.75},
+            "max_masked_mi": {"description": "Masked Mattes MI of the kept start's affine (the T1w on the template grid against the template, inside the template brain mask dilated by fixed_mask_dilation_mm) above which an advisory says that no start fits the template brain (stage brain_extraction; not counted). -0.185 (VERIFY), set for fixed_mask_dilation_mm 3: correct candidates score below it, wrong ones above; an advisory because the margin is small. The first start is always scored, so the advisory applies whether or not the retry ran.", "type": "number", "default": -0.185},
+            "template_mask_margin_frac": {"description": "The warped template brain mask is judged against the species brain-volume range widened by this fraction of each bound (lower bound times 1 minus the fraction, upper bound times 1 plus it); outside it the brain extraction is declared failed. The brain mask itself keeps the unwidened range. 0.1 (VERIFY): the warped template mask includes a CSF margin, so a correct one can lie just outside the range the refined mask must meet.", "type": "number", "minimum": 0, "default": 0.1},
+            "initialisation": {
+              "description": "antsAI rigid search that initialises the quick registration (the head pose of a macaque T1w varies by tens of degrees; a centre-of-mass start on a head-and-neck field of view can put the template brain over the orbits). Both images are resampled to resolution_mm first (a 2 mm search takes seconds multi-threaded, a 0.5 mm one minutes). The defaults start from rotations of up to 15 degrees (the steps within +-18) about each axis and translations of up to 20 mm, and the local optimisation reaches about one step further; brain_volume_qc.json records the result and a boundary warning is written when it lies more than one step beyond that grid. On the T1w the search moves a copy cut to a sphere of crop_radius_mm around the head cap (the top head_cap_depth_mm of the Otsu head mask along the world superior axis), so that a face-and-neck field of view does not pull its centre-of-mass start below the brain. The same block drives the PETref to T1w search without a CT, which keeps the centre-of-mass start and never reads start, head_cap_depth_mm, crop_radius_mm or retry_offsets_mm. Every key has a default.",
+              "type": "object",
+              "additionalProperties": false,
+              "default": {},
+              "properties": {
+                "resolution_mm": {"description": "Isotropic voxel size (mm) of the template and T1w copies the search runs on.", "type": "number", "exclusiveMinimum": 0, "default": 2.0},
+                "search_factor_deg": {"description": "Rotation step (degrees) of the search (antsAI -s [step, .]).", "type": "number", "exclusiveMinimum": 0, "default": 15.0},
+                "arc_fraction": {"description": "Fraction of the full circle searched about each axis (antsAI -s [., fraction]). A wider arc (0.25) can find spurious poses far from the head.", "type": "number", "exclusiveMinimum": 0, "maximum": 1, "default": 0.1},
+                "translation_step_mm": {"description": "Translation step (mm) of the search grid (antsAI -g [step, .]).", "type": "number", "exclusiveMinimum": 0, "default": 10.0},
+                "translation_range_mm": {"description": "Translation search extent (mm) along x, y, z (antsAI -g [., AxBxC]).", "type": "array", "items": {"type": "number", "minimum": 0}, "minItems": 3, "maxItems": 3, "default": [0.0, 20.0, 20.0]},
+                "iterations": {"description": "Optimiser iterations from each start (antsAI -c [n, ., .]).", "type": "integer", "minimum": 1, "default": 10},
+                "start": {"description": "T1w brain extraction only: where the head-pose search starts: head_cap, the centre of mass of a copy of the T1w cut to a sphere of crop_radius_mm around the head cap (the top head_cap_depth_mm of the Otsu head mask along the world superior axis), or centre_of_mass, the centre of mass of the uncropped copy. The orientation check (settings.t1w_orientation auto) cuts each of its 24 starts around the head cap of that start's world. head_cap (VERIFY): on a face-and-neck field of view the centre of mass lies well below the brain and a search started there can settle on the neck, while the head-cap centre lies close to the brain centre.", "type": "string", "enum": ["head_cap", "centre_of_mass"], "default": "head_cap"},
+                "head_cap_depth_mm": {"description": "T1w brain extraction only: depth (mm) below the top of the head mask, along the world superior axis, of the head cap whose centroid is the centre of the crop. 50 (VERIFY): the head-cap centre then lies close to the brain centre in z, somewhat anterior of it.", "type": "number", "exclusiveMinimum": 0, "default": 50},
+                "crop_radius_mm": {"description": "T1w brain extraction only: radius (mm) of the sphere around the crop centre outside which the copy the search moves is set to zero. 50 (VERIFY): it holds a macaque brain with a margin and keeps the neck out of the search.", "type": "number", "exclusiveMinimum": 0, "default": 50},
+                "retry_offsets_mm": {"description": "T1w brain extraction only: offsets (RAS mm) of the crop centre from which the head-pose search and the quick registration are retried when the warped template brain mask is outside the template-mask plausibility range (brain_volume_ml_range widened by template_mask_margin_frac), the search ended on its translation boundary, a scale factor of the quick registration's affine is outside scale_range or the head/brain Dice of the first start is below min_head_brain_dice; among the starts whose scale factors lie in scale_range and whose mask volume is not below the widened range (failing that, those not below it, then those in scale_range, then all of them), the candidates are ranked by the masked Mattes MI of their own affine (lowest is best; the full-domain Mattes MI of the antsAI pose, the whole T1w carried into the template domain with 0 outside its field of view, breaks ties), the mask volume nearest the middle of the range deciding only when no start has a score. The candidates are the first start, then, when the head registration gave a mask (a head/brain Dice was measured), the quick registration started from the head registration's affine alone (no search), then, when the first start came from the orientation check's pose (--t1w-orientation auto), the plain header start (the head-cap crop of the T1w without that pose, on the header the check corrected: header mode's first start), then one start per offset. Empty: no retry. Half the crop radius anterior, posterior, superior and inferior, then [0, -50, 20] (posterior and superior), which reaches a brain whose head cap landed on the face (VERIFY).", "type": "array", "items": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}, "default": [[0, 25, 0], [0, -25, 0], [0, 0, 25], [0, 0, -25], [0, -50, 20]]}
+              }
+            }
+          }
+        },
+        "atropos": {
+          "description": "Atropos segmentation settings (the prior weighting is prior_weight above).",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["iterations", "convergence_threshold", "mrf_smoothing", "mrf_radius_vox"],
+          "properties": {
+            "iterations": {"description": "Maximum number of EM iterations (-c [iterations, .]).", "type": "integer", "minimum": 1},
+            "convergence_threshold": {"description": "EM convergence threshold (-c [., threshold]).", "type": "number", "minimum": 0},
+            "mrf_smoothing": {"description": "MRF smoothing factor (-m [smoothing, .]).", "type": "number", "minimum": 0},
+            "mrf_radius_vox": {"description": "Isotropic MRF neighbourhood radius in voxels (-m [., RxRxR]).", "type": "integer", "minimum": 1}
+          }
+        },
+        "jacobian_range": {
+          "description": "Plausible [min, max] Jacobian determinant of the SyN displacement field; the QC JSON reports the fraction of template-brain voxels outside it.",
+          "$ref": "#/$defs/range"
+        },
+        "min_template_mask_dice": {
+          "description": "Normalisation QC: smallest acceptable Dice between the template brain mask carried onto the T1w by the normalisation (std2anat) and the T1w brain mask; below it a warning is written (the atlases are then misplaced). A failed normalisation can put the cerebellum behind the head with in-range Jacobians and brain volume. It is a consistency check of the two registrations, not of the brain mask itself: wholly wrong brain masks (a T1w header rotated by 90 degrees, a template brain laid over the orbits) can score only a little below the limit and correct runs only a little above it, so there is little headroom on either side (a false warning of this stage also refuses the anatomy's reuse).",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.9
+        }
+      }
+    },
+    "ct_morphology": {
+      "description": "Morphology of the CT skull-interior mask and of the two CT registration masks (t1w_mask_dilation_mm, ct_head_dilation_mm), and the coregistration QC checks of the CT skull interior against the T1w brain mask (anatomy, so a species setting). Every key has a default.",
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "properties": {
+        "skull_closing_mm": {
+          "description": "Radius in mm of the morphological closing of the bone mask before the skull interior is filled; bridges sutures and thin, porous bone.",
+          "type": "number",
+          "minimum": 0,
+          "default": 2.0
+        },
+        "skull_opening_mm": {
+          "description": "Radius in mm of the morphological opening of the filled skull interior; cuts narrow channels (foramina, the optic canals and orbital fissures that join the orbits to the cranial cavity) before the largest connected component is kept. 3 mm: an opening of 2 mm can let the orbits and nasal cavity into the mask.",
+          "type": "number",
+          "minimum": 0,
+          "default": 3.0
+        },
+        "t1w_mask_dilation_mm": {
+          "description": "Dilation in mm of the T1w brain mask used as the fixed mask of the CT to T1w registration (brain plus the skull, whose bone is what the CT contributes). 10 mm: a 5 mm mask holds too little of the skull, and the CT to T1w registration can stop degrees away from the right pose. (The PETref to T1w registration has its own dilation, settings.coreg.t1w_mask_dilation_mm.)",
+          "type": "number",
+          "minimum": 0,
+          "default": 10.0
+        },
+        "ct_head_dilation_mm": {
+          "description": "Dilation in mm of the CT head mask (settings.ct.body_threshold_hu), the fixed mask of the PETref to CT frame check in the 'assert' and 'register' modes: the dilation puts the head outline, which constrains that registration, inside the mask. 10 mm: with an undilated head mask (outline on its edge) the registration can rotate by tens of degrees.",
+          "type": "number",
+          "minimum": 0,
+          "default": 10.0
+        },
+        "min_skull_brain_dice": {
+          "description": "Coregistration QC: smallest acceptable Dice between the CT skull interior carried onto the T1w (CT to T1w registration) and the T1w brain mask; below it a warning is written (the CT to T1w registration failed, or the CT is not this animal's). Correct registrations score about 0.9.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.8
+        },
+        "skull_to_brain_volume_ratio": {
+          "description": "Coregistration QC: plausible [min, max] ratio of the CT skull-interior volume to the T1w brain-mask volume (both on the T1w grid); outside it a warning is written (a CT of another animal, or a skull-interior mask that leaked).",
+          "type": "array",
+          "items": {"type": "number", "minimum": 0},
+          "minItems": 2,
+          "maxItems": 2,
+          "default": [0.8, 1.1]
+        }
+      }
+    },
+    "orientation_check": {
+      "description": "Header-independent check of the T1w orientation labels before brain extraction (monkeybiz.workflows.anat.orientation; settings.t1w_orientation 'header' skips it). The T1w and the template head are resampled to resolution_mm, the T1w is rotated by each of the 24 proper axis rotations, a short rigid Mattes-MI registration to the template runs from each start, and the best final pose is snapped to the nearest axis rotation. A rotation other than the identity is applied to a working copy of the T1w header (qform and sform), with a warning; the raw file is never changed. Every key has a default.",
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "properties": {
+        "resolution_mm": {
+          "description": "Isotropic voxel size (mm) of the T1w and template copies the 24 registrations run on. At 2 mm the check takes about 15 s on 8 threads.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 2.0
+        },
+        "iterations": {
+          "description": "Iterations per level of each short rigid registration; same length as shrink_factors and smoothing_sigmas_vox.",
+          "type": "array",
+          "items": {"type": "integer", "minimum": 1},
+          "minItems": 1,
+          "default": [100, 50]
+        },
+        "shrink_factors": {
+          "description": "Shrink factors per level, coarse to fine, of each short registration.",
+          "type": "array",
+          "items": {"type": "integer", "minimum": 1},
+          "minItems": 1,
+          "default": [2, 1]
+        },
+        "smoothing_sigmas_vox": {
+          "description": "Smoothing sigmas per level (voxels of the resolution_mm copies) of each short registration.",
+          "type": "array",
+          "items": {"type": "number", "minimum": 0},
+          "minItems": 1,
+          "default": [1, 0]
+        },
+        "gradient_step": {
+          "description": "Gradient step of the short rigid registrations (Rigid[step]); the MI bins and the convergence threshold and window are those of normalisation.registration.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 0.2
+        },
+        "min_margin": {
+          "description": "Smallest full-domain MI margin (the whole T1w carried in each start's final pose into the whole template domain, monkeybiz.workflows.anat.posescore) between the best start and the best start whose pose snaps to another axis rotation for the decision to be trusted; below it the header is kept and a warning is written (ambiguous). 0.03 (VERIFY): with the head-cap start, clear decisions, for correct and for rotated headers alike, have margins well above it.",
+          "type": "number",
+          "minimum": 0,
+          "default": 0.03
+        }
+      }
+    },
+    "brain_mask_refinement": {
+      "description": "Refinement of the T1w brain mask after the brain-extraction registration (monkeybiz.workflows.anat.brainmask): a tissue refinement always, then a clip to the CT skull interior when the subject has a CT. The template brain mask carried onto the T1w includes a CSF margin and follows the registration, which can be imprecise at the vertex, where the mask can bulge into dura and scalp. Every key has a default.",
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "properties": {
+        "dilation_mm": {
+          "description": "Tissue refinement: the refinement Atropos runs inside the warped template mask dilated by this many mm, with a fourth 'other' class whose prior is the dilated shell outside the warped mask, so the mask edge can move outwards or inwards by about this much. 3.0 (VERIFY).",
+          "type": "number",
+          "minimum": 0,
+          "default": 3.0
+        },
+        "min_brain_posterior": {
+          "description": "Tissue refinement: a voxel stays in the refined mask when the summed posterior of the three brain classes (GM, WM, CSF) exceeds this value; holes are then filled and the largest connected component kept. 0.5 (VERIFY).",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.5
+        },
+        "closing_mm": {
+          "description": "Tissue refinement: radius in mm of the morphological closing of the refined mask (0: none). 1.0 (VERIFY).",
+          "type": "number",
+          "minimum": 0,
+          "default": 1.0
+        },
+        "max_change_frac": {
+          "description": "Guard of both refinements: a step whose result removes more than this fraction of its input mask, or adds more than this fraction (tissue refinement), or takes the mask below the lower end of brain_volume_ml_range, is not used (the step's input mask is kept) and a warning (stage brainmask) is written: a refinement that removes a quarter of the brain is a failure, not a fix. 0.25 (VERIFY): the CT clip removes a few percent of a correct or oversized mask and more of a mask whose brain-extraction registration was displaced (the clip then pulls the mask back inside the skull, so it is kept; settings.brain_mask_refinement.advisory_removed_frac flags it).",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "default": 0.25
+        },
+        "ct_closing_mm": {
+          "description": "CT skull clip: radius in mm of the closing (dilation, 3D hole filling, erosion) of the CT bone mask (settings.ct.bone_threshold_hu) whose enclosed non-bone voxels are the closed skull interior. It closes the vault and the convexity (sutures, thin bone); it does not seal the skull base: the closed interior runs through the foramen magnum and the skull base into the neck and face, several times the brain volume, so the clip separates the cranial cavity from it with an opening (cavity_opening_mm). 8.0 (VERIFY): large enough to close thin and porous vault bone, which 4 mm can leave open.",
+          "type": "number",
+          "minimum": 0,
+          "default": 8.0
+        },
+        "cavity_opening_mm": {
+          "description": "CT skull clip: radius in mm of the opening that separates the cranial cavity from the closed skull interior (which runs into the neck canal and the face): the closed interior is eroded by this radius (a ball) and the eroded component containing the brain-mask centroid (else the one overlapping the mask most) is the core, so passages narrower than twice the radius (the foramen magnum and the neck canal below it) are cut off; the core is then regrown within the closed interior by cavity_regrowth_mm. Computed on the grid of the closed interior (settings.ct.downsample_to_mm) and carried back onto the T1w. 0 disables it (the clip then uses the closed interior, open at the skull base). 8.0 (VERIFY): radii of 6 to 8 mm cut the soft tissue behind the skull (a head pose can put the back of the brain at the foramen magnum) and only the margin elsewhere, while radii of 10 to 12 mm start to cut brain.",
+          "type": "number",
+          "minimum": 0,
+          "default": 8.0
+        },
+        "cavity_regrowth_mm": {
+          "description": "CT skull clip: geodesic distance in mm by which the core of the opening (cavity_opening_mm) is regrown within the closed interior: the cranial cavity is every closed-interior voxel whose shortest path to the core, staying inside the closed interior (Euclidean steps between neighbouring voxels), is at most this long (a path of neighbour steps is up to about 8 % longer than the straight line off the axes and the diagonals, so the oblique reach is a little under this value). The opening radius decides which passages are cut (the neck canal); this distance decides how much of a tip too narrow for the opening's ball but still connected (a narrow frontal pole) comes back, and how far down a cut passage the cavity still reaches. At least cavity_opening_mm when the opening is on (a regrowth equal to the radius loses every tip narrower than the ball). 16.0 (VERIFY): it gives back a narrow frontal pole and removes almost nothing from a correct mask, while still cutting the neck soft tissue that an oversized mask can reach below the cerebellum; a regrowth of 8 mm removes several mL from every mask.",
+          "type": "number",
+          "minimum": 0,
+          "default": 16.0
+        },
+        "max_interior_ratio": {
+          "description": "CT skull clip: an interior of the clip (the cranial cavity, or the closed interior when cavity_opening_mm is 0 or no cavity was found) larger than this many times the upper end of brain_volume_ml_range is a warning (stage brainmask): it is open (the opening did not separate the cavity from the neck canal, thin bone below settings.ct.bone_threshold_hu, a CT that does not cover the skull), so the clip trims little. 1.5 (VERIFY): a separated cavity is a little larger than the brain, while an unseparated closed interior is several times larger, so 1.5 times the species maximum flags the second and passes the first.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 1.5
+        },
+        "ct_tolerance_mm": {
+          "description": "CT skull clip: the skull interior carried onto the T1w is dilated by this many mm before the brain mask is intersected with it, so the error of the rigid CT to T1w registration does not cut brain. 1.0 (VERIFY).",
+          "type": "number",
+          "minimum": 0,
+          "default": 1.0
+        }
+      }
+    },
+    "reference_regions": {
+      "description": "Reference-region definitions keyed by name (used in the 'label-<name>' entity and --ref-mask-name).",
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {"pattern": "^[A-Za-z0-9]+$"},
+      "additionalProperties": {
+        "description": "One reference region: a union of atlas labels, a named recipe, or a thresholded subject tissue probability map.",
+        "type": "object",
+        "required": ["type"],
+        "properties": {
+          "type": {
+            "description": "'labels' for a union of atlas indices, 'recipe' for a named construction, 'probseg' for the subject tissue probability map of one class above a threshold.",
+            "enum": ["labels", "recipe", "probseg"]
+          }
+        },
+        "if": {"properties": {"type": {"const": "labels"}}},
+        "then": {"$ref": "#/$defs/labels_region"},
+        "else": {
+          "if": {"properties": {"type": {"const": "probseg"}}},
+          "then": {"$ref": "#/$defs/probseg_region"},
+          "else": {"$ref": "#/$defs/recipe_region"}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "stem": {
+      "description": "A file stem without prefix or extension.",
+      "type": "string",
+      "minLength": 1
+    },
+    "range": {
+      "description": "An inclusive [min, max] pair.",
+      "type": "array",
+      "items": {"type": "number"},
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "indices": {
+      "description": "A non-empty list of unique non-negative integer label values.",
+      "type": "array",
+      "items": {"type": "integer", "minimum": 0},
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "levels_int": {
+      "description": "Per-level positive integers.",
+      "type": "array",
+      "items": {"type": "integer", "minimum": 1},
+      "minItems": 1
+    },
+    "levels_num": {
+      "description": "Per-level non-negative numbers.",
+      "type": "array",
+      "items": {"type": "number", "minimum": 0},
+      "minItems": 1
+    },
+    "labels_region": {
+      "description": "Reference region built as the union of the listed indices of one atlas in T1w space.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "atlas", "indices", "default"],
+      "properties": {
+        "type": {"description": "Always 'labels'.", "const": "labels"},
+        "atlas": {"description": "Label of an entry in 'atlases'.", "type": "string"},
+        "indices": {"description": "Atlas index values whose union forms the region.", "$ref": "#/$defs/indices"},
+        "description": {
+          "description": "Optional: the region in words for the methods text (logs/CITATION.md), a lower-case noun phrase such as 'cerebellar grey matter'; the text then names the region as 'the <description> region' with its name in parentheses. Without it the text uses the region name.",
+          "type": "string",
+          "minLength": 1
+        },
+        "min_volume_mm3": {
+          "description": "Optional: warn when the anatomical-space mask volume is below this many mm3.",
+          "type": "number",
+          "minimum": 0
+        },
+        "default": {"description": "Whether the region is processed when --ref-mask-name is not given.", "type": "boolean"}
+      }
+    },
+    "probseg_region": {
+      "description": "Reference region built in T1w space from the subject tissue probability map (label-<class>_probseg) of one class: every voxel whose posterior probability is at least min_probability. An option to compare with the hard-label regions (type labels on the tissue atlas); not a default of the bundled layers.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "class", "min_probability", "default"],
+      "properties": {
+        "type": {"description": "Always 'probseg'.", "const": "probseg"},
+        "class": {
+          "description": "Tissue class of the subject segmentation whose probability map is thresholded.",
+          "enum": ["GM", "WM", "CSF"]
+        },
+        "min_probability": {
+          "description": "Smallest posterior probability of a voxel in the region (inclusive), for example 0.5.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1
+        },
+        "description": {
+          "description": "Optional: the region in words for the methods text (logs/CITATION.md), a lower-case noun phrase such as 'cerebellar grey matter'; the text then names the region as 'the <description> region' with its name in parentheses. Without it the text uses the region name.",
+          "type": "string",
+          "minLength": 1
+        },
+        "min_volume_mm3": {
+          "description": "Optional: warn when the anatomical-space mask volume is below this many mm3.",
+          "type": "number",
+          "minimum": 0
+        },
+        "default": {"description": "Whether the region is processed when --ref-mask-name is not given.", "type": "boolean"}
+      }
+    },
+    "recipe_region": {
+      "description": "Reference region built by a named recipe.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "recipe",
+        "erode_mm",
+        "wm_probability_min",
+        "above_ventricles",
+        "min_component_mm3",
+        "default"
+      ],
+      "properties": {
+        "type": {"description": "Always 'recipe'.", "const": "recipe"},
+        "recipe": {
+          "description": "Recipe name. 'semiovale': WM probseg >= wm_probability_min, inside the cerebrum (if given), above the top of the ventricles, eroded by erode_mm, every face-connected component of at least min_component_mm3 kept (both hemispheres; the largest component alone keeps only one hemisphere).",
+          "enum": ["semiovale"]
+        },
+        "erode_mm": {"description": "Erosion radius in mm applied to the candidate mask (per axis rounded to whole T1w voxels, round(erode_mm / voxel size), so on a 0.5 mm grid 1.0 and 1.2 mm erode the same two voxels). The bundled definitions use 1.2 mm, one PET voxel of a 1.2 mm scanner (VERIFY): the erosion keeps the region a PET voxel away from grey matter while leaving it large enough for the reference rules (settings.reference_min_pet_voxels, settings.reference_coverage_min_frac, min_volume_mm3).", "type": "number", "minimum": 0},
+        "min_component_mm3": {"description": "Connected components (face connectivity) of the eroded mask smaller than this many mm3 are dropped; every larger one is kept. The bundled layers use 20 mm3 (VERIFY): it removes specks the erosion leaves while keeping both hemispheres, which a 'largest component' rule does not.", "type": "number", "minimum": 0},
+        "wm_probability_min": {
+          "description": "Minimum subject WM probability for a voxel to be included.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "above_ventricles": {
+          "description": "Keep only voxels superior to the top of the template ventricle mask (cut in template space, then warped to the T1w).",
+          "type": "boolean"
+        },
+        "description": {
+          "description": "Optional: the region in words for the methods text (logs/CITATION.md), a lower-case noun phrase such as 'cerebellar grey matter'; the text then names the region as 'the <description> region' with its name in parentheses. Without it the text uses the region name.",
+          "type": "string",
+          "minLength": 1
+        },
+        "min_volume_mm3": {
+          "description": "Warn when the anatomical-space mask volume is below this many mm3. The bundled semiovale uses 50 mm3 (VERIFY): at a 1.2 mm erosion the region is tens to a few hundred mm3, so a larger minimum would flag correct masks.",
+          "type": "number",
+          "minimum": 0
+        },
+        "cerebrum": {
+          "description": "Optional atlas label(s) defining the cerebral hemispheres the recipe is restricted to. Leave it out when no atlas labels the cerebral white matter (NMT v2: SARM level 1 'tel' holds 4 % of it); the superior cut already keeps only supratentorial tissue.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["atlas", "indices"],
+          "properties": {
+            "atlas": {"description": "Label of an entry in 'atlases'.", "type": "string"},
+            "indices": {"description": "Atlas index values whose union is the cerebrum.", "$ref": "#/$defs/indices"}
+          }
+        },
+        "default": {"description": "Whether the region is processed when --ref-mask-name is not given.", "type": "boolean"}
+      }
+    }
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "description": "Species autodetection (--species auto, the default): the species column of participants.tsv (a BIDS binomial name, compared case-insensitively) -> the bundled species definition (monkeybiz/conf/species/<definition>.yaml). A key of one word is a genus and matches every species of it (\"Papio\" would match \"Papio anubis\"). A participant whose species is missing or not listed here is skipped with a logged reason.",
+  "names": {
+    "Macaca fascicularis": "cynomolgus",
+    "Macaca mulatta": "rhesus"
+  }
+}

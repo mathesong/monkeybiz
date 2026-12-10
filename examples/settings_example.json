@@ -1,0 +1,52 @@
+{
+  "hmc": {
+    "enabled": false,
+    "fwhm_mm": 3.5,
+    "threshold_frac": 0.2,
+    "start_time_s": 120,
+    "init_frame": "auto",
+    "init_frame_fix": false,
+    "memory_policy": "auto",
+    "engine": "ants"
+  },
+  "petref": {
+    "strategy": "twa-window",
+    "window_min": [0, 5]
+  },
+  "ct": {
+    "available": true,
+    "hu_window": [-200, 1500],
+    "bone_threshold_hu": 400,
+    "bone_threshold_fallback_hu": [300, 200],
+    "no_pet_voxel_mm": 1.2
+  },
+  "coreg_contrast_min": 1.5,
+  "surrogate": {
+    "bridge": "auto",
+    "transform": "similarity",
+    "rank_by": "cavity_surface_distance",
+    "max_candidates": null,
+    "scale_range": [0.8, 1.25],
+    "max_anisotropy": 1.15
+  },
+  "brain_mask_refinement": {
+    "advisory_removed_frac": 0.05
+  },
+  "motion_check": {
+    "n_frames": 4,
+    "max_displacement_mm": 1.2,
+    "max_rotation_deg": 2.0
+  },
+  "late_frames": {
+    "after_s": 1800,
+    "max_step_frac": 0.25,
+    "max_roughness": 0.1,
+    "roughness_single_frame_share": 0.8
+  },
+  "coverage_min_frac": 0.5,
+  "min_pet_voxels": 10,
+  "reference_coverage_min_frac": 0.7,
+  "reference_min_pet_voxels": 20,
+  "fd_threshold_mm": 0.5,
+  "dvars_threshold": 1.5
+}

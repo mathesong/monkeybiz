@@ -1,0 +1,51 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "monkeybiz-docker"
+dynamic = ["version"]
+description = "Run monkeybiz (PETPrep-compatible PET preprocessing for macaques) in its Docker image"
+readme = "README.md"
+requires-python = ">=3.9"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "Granville Matheson" }]
+keywords = ["PET", "BIDS", "macaque", "neuroimaging", "docker"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Science/Research",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Topic :: Scientific/Engineering :: Medical Science Apps.",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/mathesong/monkeybiz"
+Documentation = "https://github.com/mathesong/monkeybiz/blob/main/docs/containers.md"
+Source = "https://github.com/mathesong/monkeybiz"
+Issues = "https://github.com/mathesong/monkeybiz/issues"
+
+[project.scripts]
+monkeybiz-docker = "monkeybiz_docker.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "monkeybiz_docker._version.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["monkeybiz_docker*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 99
+target-version = "py39"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "D1"]
+ignore = ["D105"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D1"]
