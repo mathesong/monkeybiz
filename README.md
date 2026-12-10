@@ -1,20 +1,24 @@
 # monkeybiz
 
-PETPrep-compatible PET preprocessing for macaques.
+An *experimental* new BIDS app for preprocessing of PET, MR (and CT) data from 
+macaques. 
+The tool has not been extensively validated yet, and should be used with care.
+This tool is fundamentally based on [PETPrep](https://github.com/nipreps/petprep), but adapted
+for macaque brain.
 
 ## What it is
 
 monkeybiz is a [BIDS app](https://bids-apps.neuroimaging.io/) that takes a BIDS dataset
-of dynamic PET, T1w MRI and (optionally) CT of macaques and produces motion-corrected
+of dynamic PET, T1w MRI and (preferably) CT of macaques and produces motion-corrected
 PET, regional time-activity curves (TACs), regional volumes and a QC report per animal.
-The outputs have the same names and layout as [PETPrep](https://github.com/nipreps/petprep)'s,
+The outputs have the same names and layout as [PETPrep](https://github.com/nipreps/petprep)'s
+as it is based on the [BIDS PET Preprocessing Derivatives BEP](https://bids.neuroimaging.io/extensions/beps/bep_023.html),
 so [PETFit](https://github.com/mathesong/petfit) reads them unchanged for kinetic
-modelling.
+modelling. 
 
 ## How it relates to PETPrep
 
-PETPrep does the PET side well, but its anatomical side (FreeSurfer, human MNI
-templates) does not work on macaque brains. monkeybiz therefore:
+Monkeybiz:
 
 - **imports PETPrep's PET-side workflows** unchanged (head motion correction, native
   resampling, TAC extraction, confounds, reportlets, methods text);
@@ -24,8 +28,8 @@ templates) does not work on macaque brains. monkeybiz therefore:
 - **registers the PET to the T1w with a same-session CT** when there is one: the CT
   starts the registration and checks the result independently;
 - follows PETPrep's flag names, file names, report structure and working-directory
-  layout, and deviates only where PETPrep's approach cannot apply to anaesthetised
-  macaques. Every deviation is listed with its reason in
+  layout, and deviates only where PETPrep's approach cannot apply to macaques. 
+  Every deviation is listed with its reason in
   [docs/deviations-from-petprep.md](docs/deviations-from-petprep.md).
 
 ## Installation
@@ -96,8 +100,8 @@ and [docs/reports.md](docs/reports.md) how to read the reports, with a triage ch
 
 ## Head motion correction is off by default
 
-The animals are anaesthetised and head-fixed, so monkeybiz does not run head motion
-correction unless asked. It still writes identity motion transforms, a PET reference
+Monkeybiz does not run head motion correction unless asked. 
+It still writes identity motion transforms, a PET reference
 and a confounds file with zero motion columns, so the outputs look the same either way.
 Turn it on with `--hmc` (and tune it with PETPrep's `--hmc-fwhm`, `--hmc-start-time` and
 related flags). By default it runs PETPrep's robust-template procedure with ANTs
