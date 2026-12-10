@@ -228,3 +228,66 @@ methods text from `logs/CITATION.md` of your output folder and cite the referenc
 `logs/CITATION.bib` (PETPrep, ANTs, NMT v2, CHARM, SARM and others); see
 [docs/third-party-licenses.md](docs/third-party-licenses.md). To cite monkeybiz itself,
 use [CITATION.cff](CITATION.cff).
+
+## Committing changes and making a release
+
+Before committing, run the checks:
+
+```
+pytest
+ruff check .
+python -m pytest wrapper/tests
+```
+
+If you changed a command-line flag, a setting or a species definition, regenerate the
+flag reference with `python scripts/gen_cli_docs.py`; if you changed the atlas tables,
+regenerate the atlas page with `python scripts/gen_atlas_docs.py`. The tests fail when
+either page is out of date.
+
+### Version numbers
+
+The version is written by hand in three files, which must always agree:
+
+| File | Line |
+|---|---|
+| `pyproject.toml` | `version = "0.0.1"` |
+| `wrapper/monkeybiz_docker/_version.py` | `__version__ = "0.0.1"` |
+| `CITATION.cff` | `version: 0.0.1` |
+
+`tests/test_versions.py` fails if they differ, and both release scripts below refuse to
+run if the first two differ. Everything else follows from `pyproject.toml`:
+`monkeybiz --version` reads the installed package (reinstall with `pip install -e .` after
+a change), and the image tags (`v<version>` and `latest`), the image's version label and
+`GeneratedBy.Container` in the outputs are set by the build script. The `0.0.10` found in
+many files is PETPrep's version, not monkeybiz's.
+
+### Making a release
+
+1. Change the version in the three files above and commit.
+2. Build the image and push it to Docker Hub (needs `docker login`):
+
+   ```
+   docker/build_and_push.sh
+   ```
+
+   It refuses to run with uncommitted changes. `--no-push` builds and tags only.
+3. Upload the `monkeybiz-docker` wrapper to PyPI (needs `pip install build twine` and a
+   PyPI API token in `~/.pypirc`):
+
+   ```
+   wrapper/publish.sh --test   # TestPyPI first, optional
+   wrapper/publish.sh
+   ```
+
+   It refuses to upload a version that is already on PyPI.
+4. Tag the release and push the tag:
+
+   ```
+   git tag -a v0.0.2 -m "monkeybiz 0.0.2"
+   git push origin v0.0.2
+   gh release create v0.0.2
+   ```
+
+Release the wrapper with the image even when only one of them changed, so that both
+carry the same version. `monkeybiz-docker` tells its users, at most once a day, when a
+newer wrapper or image is out.
