@@ -49,3 +49,4 @@ ignore = ["D105"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["D1"]
+"monkeybiz_docker/_monkeybiz_options.py" = ["E501"]

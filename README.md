@@ -244,9 +244,10 @@ python -m pytest wrapper/tests
 ```
 
 If you changed a command-line flag, a setting or a species definition, regenerate the
-flag reference with `python scripts/gen_cli_docs.py`; if you changed the atlas tables,
-regenerate the atlas page with `python scripts/gen_atlas_docs.py`. The tests fail when
-either page is out of date.
+flag reference with `python scripts/gen_cli_docs.py` and the wrapper's copy of the flags
+(what `monkeybiz-docker --help` shows) with `python scripts/gen_wrapper_options.py`; if
+you changed the atlas tables, regenerate the atlas page with
+`python scripts/gen_atlas_docs.py`. The tests fail when any of these is out of date.
 
 ### Version numbers
 

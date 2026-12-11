@@ -104,10 +104,14 @@ def test_default_image():
 def test_no_licence_mounts_nothing_and_passes_hmc_through(tmp_path):
     """Without a licence nothing is mounted; monkeybiz itself reports a missing licence."""
     base = [str(tmp_path), str(tmp_path / "out"), "participant"]
-    for extra in (["--hmc"], ["--hmc", "--hmc-engine", "freesurfer"], ["--hmc-engine=ants"]):
+    for extra, passed in (
+        (["--hmc"], ["--hmc"]),
+        (["--hmc", "--hmc-engine", "freesurfer"], ["--hmc", "--hmc-engine", "freesurfer"]),
+        (["--hmc-engine=ants"], ["--hmc-engine", "ants"]),
+    ):
         cmd = build_command([*base, *extra])
         assert FS_TARGET not in _mounts(cmd)
-        assert cmd[-len(extra) :] == extra
+        assert cmd[-len(passed) :] == passed
 
 
 def test_missing_licence_file_is_an_error(tmp_path):
@@ -304,3 +308,58 @@ def test_failed_pull_stops():
     with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 1)):
         with pytest.raises(SystemExit):
             cli.pull_image(DEFAULT_IMAGE)
+
+
+def test_help_lists_every_monkeybiz_flag(capsys):
+    from monkeybiz_docker._monkeybiz_options import GROUPS
+
+    with pytest.raises(SystemExit):
+        main(["--help"])
+    out = capsys.readouterr().out
+    for group in GROUPS:
+        assert f"monkeybiz: {group['title']}" in out
+        for opt in group["options"]:
+            assert opt["flags"][0] in out
+    for flag in ("--participant-label", "--ct-starts", "--surrogate-subjects", "--seg"):
+        assert flag in out
+    assert "MONKEYBIZ_ARGS" not in out
+
+
+def test_monkeybiz_flags_pass_through_in_order(tmp_path):
+    base = [str(tmp_path), str(tmp_path / "out"), "participant"]
+    extra = ["--participant-label", "01", "02", "--ct-starts", "rotated", "-vv",
+             "--hmc-init-frame", "--twa-window", "0", "5", "--seg", "CHARM3",
+             "--seg", "SARM2", "--no-hmc-init-frame-fix", "--nprocs=4"]  # fmt: skip
+    cmd = build_command([*base, *extra])
+    assert cmd[cmd.index("participant") + 1 :] == [
+        "--participant-label", "01", "02", "--ct-starts", "rotated", "-v", "-v",
+        "--hmc-init-frame", "--twa-window", "0", "5", "--seg", "CHARM3", "--seg", "SARM2",
+        "--no-hmc-init-frame-fix", "--nprocs", "4",
+    ]  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "extra", [["--ct-start", "rotated"], ["--ct-starts", "sideways"], ["--no-such-flag"]]
+)
+def test_unknown_flag_or_value_is_an_error(tmp_path, extra):
+    with pytest.raises(SystemExit):
+        build_command([str(tmp_path), str(tmp_path / "out"), "participant", *extra])
+
+
+def test_open_choices_and_unchecked_arguments(tmp_path):
+    """Atlas and region names can come from a species file: not checked by the wrapper."""
+    base = [str(tmp_path), str(tmp_path / "out"), "participant"]
+    cmd = build_command([*base, "--seg", "MYATLAS1", "--", "--newer-flag", "3"])
+    assert cmd[-5:] == ["participant", "--seg", "MYATLAS1", "--newer-flag", "3"]
+
+
+def test_derivatives_are_mounted(tmp_path):
+    pp = tmp_path / "petprep"
+    pp.mkdir()
+    base = [str(tmp_path), str(tmp_path / "out"), "participant"]
+    cmd = build_command([*base, "--derivatives", f"pet={pp}", str(pp)])
+    assert _mounts(cmd)["/derivatives/0"] == f"{pp}:ro"
+    assert _mounts(cmd)["/derivatives/1"] == f"{pp}:ro"
+    assert cmd[-3:] == ["--derivatives", "pet=/derivatives/0", "petprep=/derivatives/1"]
+    with pytest.raises(SystemExit):
+        build_command([*base, "--derivatives", str(tmp_path / "missing")])

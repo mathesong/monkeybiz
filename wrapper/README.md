@@ -3,7 +3,9 @@
 `monkeybiz-docker` runs [monkeybiz](https://github.com/mathesong/monkeybiz), PETPrep-compatible
 PET preprocessing for macaques, in its Docker image `mathesong/monkeybiz`. It takes monkeybiz's
 own command line, mounts the folders and files it names into the container, and passes every
-other argument through unchanged. It has no dependencies beyond Python 3.9 or later and Docker.
+other argument through unchanged. `monkeybiz-docker --help` lists every monkeybiz flag with its
+documentation, and a mistyped flag is reported before Docker starts. It has no dependencies
+beyond Python 3.9 or later and Docker.
 
 ## Installation
 
@@ -61,8 +63,13 @@ monkeybiz-docker BIDS_DIR OUT_DIR participant -i mathesong/monkeybiz:v0.0.1
 monkeybiz-docker --version
 ```
 
-`monkeybiz-docker --help` lists the wrapper's own options; every other option is monkeybiz's
-(`docker run --rm mathesong/monkeybiz:latest --help` lists them).
+`monkeybiz-docker --help` lists the wrapper's own options and then every monkeybiz flag, by
+monkeybiz's argument groups, with its help text and default: selecting subjects
+(`--participant-label`, `--session-label`), anatomy reuse and surrogates
+(`--anat-derivatives`, `--surrogate-subjects`), CT registration (`--ct-starts rotated`),
+atlases (`--seg CHARM3`), head motion correction and the rest. A mistyped flag, or a value
+outside a flag's choices, is reported before Docker starts. Arguments after a bare `--` are
+passed to monkeybiz unchecked, for an image newer than the wrapper.
 
 ## Updates
 

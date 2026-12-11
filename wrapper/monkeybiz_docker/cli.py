@@ -1,7 +1,11 @@
 """``monkeybiz-docker``: run monkeybiz in its Docker image, in the style of ``petprep-docker``.
 
 The wrapper takes monkeybiz's own command line, mounts the host paths it names into the
-container and passes every other argument through unchanged::
+container and passes every other argument through unchanged. Its ``--help`` lists every
+monkeybiz flag with monkeybiz's own help (:mod:`monkeybiz_docker._monkeybiz_options`,
+generated from monkeybiz's parser), and a flag monkeybiz does not know is an error before
+Docker starts; arguments after a bare ``--`` are passed on unchecked (for an image newer
+than the wrapper)::
 
     monkeybiz-docker BIDS_DIR OUTPUT_DIR participant --hmc --fs-license-file license.txt
 
@@ -10,7 +14,8 @@ BIDS_DIR:/data:ro -v OUTPUT_DIR:/out -v license.txt:/opt/freesurfer/license.txt:
 /data /out participant --hmc``. Mounted: the BIDS dataset (read-only), the output
 folder, the working folder (``-w``), the FreeSurfer licence (``--fs-license-file`` or
 ``$FS_LICENSE``), the settings file (``--config``), a custom species definition
-(``--species-file``), ``--bids-filter-file``, ``--anat-derivatives`` study folders and an
+(``--species-file``), ``--bids-filter-file``, ``--anat-derivatives`` study folders,
+``--derivatives`` folders and an
 optional TemplateFlow folder with extra atlases (``--templateflow-home``). ``--species``
 (a bundled name or ``auto``) passes through unchanged.
 
@@ -38,6 +43,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from ._monkeybiz_options import GROUPS, MONKEYBIZ_VERSION, MOUNTED_HELP
 from ._version import __version__
 from .update_check import DISABLE_ENV, check_for_updates
 
@@ -48,6 +54,7 @@ TEMPLATEFLOW_TARGET = "/opt/templateflow-user"
 CONFIG_TARGET = "/configs/config.json"
 SPECIES_TARGET = "/configs/species.yaml"
 BIDS_FILTER_TARGET = "/configs/bids_filter.json"
+DERIVATIVES_TARGET = "/derivatives"
 MISSING_IMAGE = "Image '{}' is not on this computer.\nWould you like to download it? [Y/n] "
 
 
@@ -58,19 +65,63 @@ def _path(value: str) -> Path:
     return Path(value).expanduser()
 
 
+class _PassThrough(argparse.Action):
+    """Record a monkeybiz flag and its values, in command-line order, for monkeybiz."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        tokens = list(getattr(namespace, self.dest, None) or [])
+        tokens.append(option_string)
+        if values is not None:
+            tokens += values if isinstance(values, list) else [values]
+        setattr(namespace, self.dest, tokens)
+
+
+def _help(dest: str, extra: str = "") -> str:
+    return f"{MOUNTED_HELP.get(dest, '')} {extra}".strip().replace("%", "%%")
+
+
+def _add_monkeybiz_options(parser: argparse.ArgumentParser) -> None:
+    """Add monkeybiz's flags, by its argument groups, as pass-through options."""
+    for group in GROUPS:
+        g = parser.add_argument_group(f"monkeybiz: {group['title']}")
+        for opt in group["options"]:
+            kwargs = {
+                "action": _PassThrough,
+                "dest": "monkeybiz_args",
+                "nargs": opt["nargs"],
+                "help": opt["help"].replace("%", "%%"),
+            }
+            metavar = opt["metavar"]
+            if opt["choices"] and not opt["open_choices"]:
+                kwargs["choices"] = opt["choices"]  # shown as {a,b}
+            elif metavar is None and opt["nargs"] != 0:
+                metavar = opt["flags"][0].lstrip("-").upper().replace("-", "_")
+            if metavar is not None:
+                kwargs["metavar"] = tuple(metavar) if isinstance(metavar, list) else metavar
+            g.add_argument(*opt["flags"], **kwargs)
+
+
 def get_parser() -> argparse.ArgumentParser:
-    """Return the wrapper's parser; arguments it does not know go to monkeybiz."""
+    """Return the wrapper's parser: its own options and every monkeybiz flag."""
     parser = argparse.ArgumentParser(
         prog="monkeybiz-docker",
+        usage="%(prog)s BIDS_DIR OUTPUT_DIR {participant,group} [options]",
         allow_abbrev=False,  # never take an abbreviated monkeybiz flag for a wrapper one
         description="Run monkeybiz in its Docker image. Docker must be installed and "
-        "running (check with `docker info`). Arguments not listed here are passed to "
-        "monkeybiz unchanged; `docker run --rm mathesong/monkeybiz:latest --help` lists "
-        "them.",
+        "running (check with `docker info`). Host paths are mounted into the container; "
+        f"every monkeybiz flag below (those of monkeybiz {MONKEYBIZ_VERSION}) is passed to "
+        "monkeybiz unchanged. Arguments after a bare -- are passed on unchecked. "
+        "Documentation: https://github.com/mathesong/monkeybiz/blob/main/docs/usage.md",
+        epilog="Example: monkeybiz-docker /data/STUDY /data/STUDY/derivatives/monkeybiz "
+        "participant -w /scratch/work --participant-label 01 --ct-starts rotated",
     )
-    parser.add_argument("bids_dir", nargs="?", type=_path, help="BIDS dataset (read-only)")
-    parser.add_argument("output_dir", nargs="?", type=_path, help="Output folder")
-    parser.add_argument("analysis_level", nargs="?", choices=["participant", "group"])
+    parser.add_argument("bids_dir", nargs="?", type=_path, help=_help("bids_dir", "Mounted "
+                        "read-only."))  # fmt: skip
+    parser.add_argument("output_dir", nargs="?", type=_path, help=_help("output_dir"))
+    parser.add_argument(
+        "analysis_level", nargs="?", choices=["participant", "group"],
+        help=_help("analysis_level"),
+    )  # fmt: skip
     parser.add_argument(
         "--version",
         action="store_true",
@@ -78,7 +129,7 @@ def get_parser() -> argparse.ArgumentParser:
     )
 
     g_map = parser.add_argument_group("Paths mounted into the container")
-    g_map.add_argument("-w", "--work-dir", type=_path, help="Working folder")
+    g_map.add_argument("-w", "--work-dir", type=_path, help=_help("work_dir"))
     g_map.add_argument(
         "--fs-license-file",
         type=_path,
@@ -87,18 +138,28 @@ def get_parser() -> argparse.ArgumentParser:
         help="FreeSurfer licence key (default: $FS_LICENSE); needed only with --hmc and "
         "--hmc-engine freesurfer (not with the default ANTs engine)",
     )
-    g_map.add_argument("--config", type=_path, metavar="FILE.json", help="Settings file")
+    g_map.add_argument("--config", type=_path, metavar="FILE.json", help=_help("config_file"))
     g_map.add_argument(
-        "--species-file", type=_path, metavar="FILE", help="Custom species definition"
+        "--species-file", type=_path, metavar="FILE", help=_help("species_file")
     )
-    g_map.add_argument("--bids-filter-file", type=_path, metavar="FILE")
-    g_map.add_argument("--anat-derivatives", nargs="+", type=_path, metavar="STUDY_DIR")
+    g_map.add_argument(
+        "--bids-filter-file", type=_path, metavar="FILE", help=_help("bids_filters")
+    )
+    g_map.add_argument(
+        "--anat-derivatives", nargs="+", type=_path, metavar="STUDY_DIR",
+        help=_help("anat_derivatives"),
+    )  # fmt: skip
+    g_map.add_argument(
+        "-d", "--derivatives", nargs="+", metavar="PACKAGE=PATH", help=_help("derivatives")
+    )
     g_map.add_argument(
         "--templateflow-home",
         type=_path,
         metavar="DIR",
         help="Use this TemplateFlow folder instead of the bundled one (for extra atlases)",
     )
+
+    _add_monkeybiz_options(parser)
 
     g_run = parser.add_argument_group("Container options")
     g_run.add_argument(
@@ -162,8 +223,14 @@ def build_command(argv: Sequence[str], make_dirs: bool = False) -> list[str]:
     Returns:
         The full ``docker run ...`` argument list.
     """
+    argv = list(argv)
+    unchecked: list[str] = []
+    if "--" in argv:
+        cut = argv.index("--")
+        argv, unchecked = argv[:cut], argv[cut + 1 :]
     parser = get_parser()
-    opts, passthrough = parser.parse_known_args(list(argv))
+    opts = parser.parse_args(argv)
+    passthrough = [*(opts.monkeybiz_args or []), *unchecked]
     mounts: list[tuple[Path, str, bool]] = []  # (host, container, read-only)
     args: list[str] = []
 
@@ -208,6 +275,15 @@ def build_command(argv: Sequence[str], make_dirs: bool = False) -> list[str]:
     if opts.anat_derivatives:
         args.append("--anat-derivatives")
         args += [mount(p, f"/anat_derivatives/{i}") for i, p in enumerate(opts.anat_derivatives)]
+    if opts.derivatives:
+        args.append("--derivatives")
+        for i, spec in enumerate(opts.derivatives):
+            name, sep, loc = spec.partition("=")
+            host = _path(loc if sep else spec)
+            if not host.is_dir():
+                parser.error(f"--derivatives: folder not found: {host}")
+            target = mount(host, f"{DERIVATIVES_TARGET}/{i}")
+            args.append(f"{name if sep else host.expanduser().resolve().name}={target}")
     env = list(opts.env)
     if opts.templateflow_home:
         mount(opts.templateflow_home, TEMPLATEFLOW_TARGET)
@@ -306,7 +382,7 @@ def print_version(opts: argparse.Namespace) -> int:
 def main(argv: Sequence[str] | None = None) -> int:
     """Entry point of ``monkeybiz-docker``."""
     argv = list(sys.argv[1:] if argv is None else argv)
-    opts, _ = get_parser().parse_known_args(argv)
+    opts, _ = get_parser().parse_known_args(argv[: argv.index("--")] if "--" in argv else argv)
     if opts.version and not opts.print_command:
         return print_version(opts)
     command = build_command(argv)  # every argument error before anything else

@@ -95,9 +95,13 @@ docker run --rm --network none --platform linux/amd64 -u UID:GID \
   instead of monkeybiz.
 - `--print-command` prints the `docker run` command without running it (it needs
   neither Docker nor the image).
-- Every other argument goes to monkeybiz unchanged. `monkeybiz-docker --help` lists the
-  wrapper's options; `docker run --rm mathesong/monkeybiz:latest --help` lists
-  monkeybiz's.
+- Every other monkeybiz flag goes to monkeybiz unchanged. `monkeybiz-docker --help`
+  lists them all, with monkeybiz's own help and defaults, after the wrapper's options:
+  `--participant-label`, `--ct-starts`, `--surrogate-subjects`, `--seg` and the rest. A
+  mistyped flag or a value outside a flag's choices is reported before Docker starts.
+  Arguments after a bare `--` are passed on unchecked, for an image newer than the
+  wrapper.
+- `-d/--derivatives` folders are mounted read-only under `/derivatives`.
 
 Before a run, the wrapper checks that Docker works and that the image is present. When
 it is not, it asks whether to download it (`docker pull`); without a terminal to ask on,
