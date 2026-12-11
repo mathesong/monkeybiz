@@ -583,14 +583,23 @@ def _cross_field_errors(part: str, data: Any) -> list[str]:
         for name, ref in (regions.items() if isinstance(regions, dict) else []):
             if not isinstance(ref, dict):
                 continue
-            where, holder = f"$.reference_regions.{name}", ref
+            where = f"$.reference_regions.{name}"
+            holders = [(where, ref)]
             if ref.get("type") == "recipe" and isinstance(ref.get("cerebrum"), dict):
-                where, holder = f"{where}.cerebrum", ref["cerebrum"]
-            atlas = holder.get("atlas")
-            if isinstance(atlas, str) and atlas not in labels:
-                out.append(
-                    f"{where}.atlas: {atlas!r} is not an atlas label (known: {', '.join(labels)})"
-                )
+                holders = [(f"{where}.cerebrum", ref["cerebrum"])]
+            if ref.get("type") == "recipe" and ref.get("recipe") == "lowspill_wm":
+                structures = ref.get("structures")
+                holders = [(f"{where}.structures[{i}]", s)
+                           for i, s in enumerate(structures if isinstance(structures, list)
+                                                 else [])
+                           if isinstance(s, dict)]  # fmt: skip
+                if isinstance(ref.get("infratentorial"), dict):
+                    holders.append((f"{where}.infratentorial", ref["infratentorial"]))
+            for here, holder in holders:
+                atlas = holder.get("atlas")
+                if isinstance(atlas, str) and atlas not in labels:
+                    out.append(f"{here}.atlas: {atlas!r} is not an atlas label (known: "
+                               f"{', '.join(labels)})")  # fmt: skip
     bmr = data.get("brain_mask_refinement") if part == "species" else None
     if isinstance(bmr, dict):
         opening, regrowth = bmr.get("cavity_opening_mm"), bmr.get("cavity_regrowth_mm")

@@ -577,7 +577,95 @@
       }
     },
     "recipe_region": {
-      "description": "Reference region built by a named recipe.",
+      "description": "Reference region built by a named recipe: 'semiovale' or 'lowspill_wm'.",
+      "type": "object",
+      "required": ["type", "recipe"],
+      "properties": {
+        "recipe": {"description": "Recipe name.", "enum": ["semiovale", "lowspill_wm"]}
+      },
+      "if": {"properties": {"recipe": {"const": "semiovale"}}},
+      "then": {"$ref": "#/$defs/semiovale_region"},
+      "else": {"$ref": "#/$defs/lowspill_region"}
+    },
+    "lowspill_region": {
+      "description": "Reference region of white matter with little grey-matter spill-in: the subject WM voxels (WM probseg >= wm_probability_min, outside the structures) where the binary structures mask, smoothed by a Gaussian of psf_fwhm_mm FWHM, is at most max_spill_frac, without the WM nearest to the infratentorial structures, every face-connected component of at least min_component_mm3 kept.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "recipe",
+        "wm_probability_min",
+        "psf_fwhm_mm",
+        "max_spill_frac",
+        "structures",
+        "infratentorial",
+        "min_component_mm3",
+        "default"
+      ],
+      "properties": {
+        "type": {"description": "Always 'recipe'.", "const": "recipe"},
+        "recipe": {
+          "description": "Recipe name. 'lowspill_wm': white matter whose estimated spill-in from the structures (grey matter) is at most max_spill_frac, supratentorial only.",
+          "const": "lowspill_wm"
+        },
+        "wm_probability_min": {
+          "description": "Minimum subject WM probability for a voxel to be a candidate.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "psf_fwhm_mm": {
+          "description": "FWHM in mm of the Gaussian point-spread function of the PET that smooths the binary structures mask into the spill-in map. The bundled definitions use 3 mm (VERIFY: set it to the measured resolution of your scanner and reconstruction).",
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "max_spill_frac": {
+          "description": "Largest estimated spill-in fraction (0 to 1) of a kept WM voxel: the value of the smoothed structures mask there. The bundled definitions use 0.15 at 3 mm FWHM (VERIFY).",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "structures": {
+          "description": "The grey-matter structures whose signal spills into the white matter: the union of these atlas labels in T1w space (every non-zero label of an entry without indices). Candidate WM voxels inside them are excluded.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "description": "Atlas label and, optionally, the index values used.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["atlas"],
+            "properties": {
+              "atlas": {"description": "Label of an entry in 'atlases'.", "type": "string"},
+              "indices": {"description": "Atlas index values used (every non-zero label when left out).", "$ref": "#/$defs/indices"}
+            }
+          }
+        },
+        "infratentorial": {
+          "description": "Labels of the midbrain, cerebellum, pons and medulla: a candidate WM voxel whose nearest labelled structure (among the structures' template atlases, the subject segmentation left out) is one of these is excluded, which removes cerebellar and brainstem white matter.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["atlas", "indices"],
+          "properties": {
+            "atlas": {"description": "Label of an entry in 'atlases'.", "type": "string"},
+            "indices": {"description": "Atlas index values of the infratentorial structures.", "$ref": "#/$defs/indices"}
+          }
+        },
+        "min_component_mm3": {"description": "Connected components (face connectivity) of the kept WM smaller than this many mm3 are dropped. The bundled layers use 20 mm3 (VERIFY).", "type": "number", "minimum": 0},
+        "description": {
+          "description": "Optional: the region in words for the methods text (logs/CITATION.md), a lower-case noun phrase such as 'cerebellar grey matter'; the text then names the region as 'the <description> region' with its name in parentheses. Without it the text uses the region name.",
+          "type": "string",
+          "minLength": 1
+        },
+        "min_volume_mm3": {
+          "description": "Optional: warn when the anatomical-space mask volume is below this many mm3.",
+          "type": "number",
+          "minimum": 0
+        },
+        "default": {"description": "Whether the region is processed when --ref-mask-name is not given.", "type": "boolean"}
+      }
+    },
+    "semiovale_region": {
+      "description": "Reference region built by the 'semiovale' recipe.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -593,7 +681,7 @@
         "type": {"description": "Always 'recipe'.", "const": "recipe"},
         "recipe": {
           "description": "Recipe name. 'semiovale': WM probseg >= wm_probability_min, inside the cerebrum (if given), above the top of the ventricles, eroded by erode_mm, every face-connected component of at least min_component_mm3 kept (both hemispheres; the largest component alone keeps only one hemisphere).",
-          "enum": ["semiovale"]
+          "const": "semiovale"
         },
         "erode_mm": {"description": "Erosion radius in mm applied to the candidate mask (per axis rounded to whole T1w voxels, round(erode_mm / voxel size), so on a 0.5 mm grid 1.0 and 1.2 mm erode the same two voxels). The bundled definitions use 1.2 mm, one PET voxel of a 1.2 mm scanner (VERIFY): the erosion keeps the region a PET voxel away from grey matter while leaving it large enough for the reference rules (settings.reference_min_pet_voxels, settings.reference_coverage_min_frac, min_volume_mm3).", "type": "number", "minimum": 0},
         "min_component_mm3": {"description": "Connected components (face connectivity) of the eroded mask smaller than this many mm3 are dropped; every larger one is kept. The bundled layers use 20 mm3 (VERIFY): it removes specks the erosion leaves while keeping both hemispheres, which a 'largest component' rule does not.", "type": "number", "minimum": 0},

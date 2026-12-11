@@ -1201,9 +1201,9 @@ def connect_refmasks(
             )
         if regions[ref].type == "probseg":  # the thresholded class probability map
             origins.append(uris["probseg"][regions[ref]["class"]])
-        if regions[ref].type == "recipe":  # semiovale: WM probability, ventricles
+        if regions[ref].type == "recipe":  # WM probability (semiovale: and the ventricles)
             origins.append(uris["probseg"][WM_CLASS])
-            if regions[ref].above_ventricles:
+            if regions[ref].get("above_ventricles"):
                 origins.append(template_path(cfg, tpl.ventricle_mask, tpl.atlas_res_index))
         seg = dict(seg_kw) if uses_subject_segmentation(cfg, ref) else {}
         meta = {**ref_metadata(cfg, ref), **seg.pop("meta", {})}

@@ -142,8 +142,12 @@ defaults are `CHARM2`, `SARM2` and `tissue`. [atlases.md](atlases.md) explains h
 choose a level (finer levels give smaller regions, and so noisier TACs on the PET grid)
 and shows the region hierarchy of each atlas. The reference regions are defined in the species definition: `cerebellum`
 (cerebellar grey matter, SARM level 3), `wholegm` (whole-brain grey matter from the
-subject segmentation) and `semiovale` (a centrum semiovale approximation: white
-matter above the lateral ventricles, eroded 1.2 mm); all three by default. The cynomolgus definition also
+subject segmentation), `semiovale` (a centrum semiovale approximation: white
+matter above the lateral ventricles, eroded 1.2 mm) and `lowspillwm` (low-spill white matter: supratentorial white matter whose estimated grey-matter spill-in, the grey-matter mask smoothed by a 3 mm FWHM point-spread function, is at most 15 %; `--lowspillwm-fwhm` and `--lowspillwm-spill-threshold` change the two numbers); all four by default.
+The semiovale is small in a macaque (tens to a few hundred mm3): the plane cut and the
+erosion leave only the core of each hemisphere. `lowspillwm` is several times larger
+because it keeps the thin white matter under the cortex wherever the spill-in is low,
+and it never includes cerebellar or brainstem white matter. The cynomolgus definition also
 defines `wholegmp50` (not a default): the subject's GM posterior probability of at least
 0.5, a reference-region type (`probseg`, with `class` and `min_probability`) to compare
 with the hard-label `wholegm`. Atlases and regions come
@@ -712,13 +716,25 @@ Every key of the bundled species definitions (`monkeybiz/conf/species/*.yaml`, w
 | `reference_regions.wholegm.default` | boolean | `true` | `true` | Whether the region is processed when --ref-mask-name is not given. |
 | `reference_regions.semiovale.type` | `"recipe"` | `"recipe"` | `"recipe"` | Always 'recipe'. |
 | `reference_regions.semiovale.description` | string | `"centrum semiovale"` | `"centrum semiovale"` | Optional: the region in words for the methods text (logs/CITATION.md), a lower-case noun phrase such as 'cerebellar grey matter'; the text then names the region as 'the &lt;description&gt; region' with its name in parentheses. |
-| `reference_regions.semiovale.recipe` | one of `"semiovale"` | `"semiovale"` | `"semiovale"` | Recipe name. |
+| `reference_regions.semiovale.recipe` | `"semiovale"` | `"semiovale"` | `"semiovale"` | Recipe name. |
 | `reference_regions.semiovale.erode_mm` | number | `1.2` | `1.2` | Erosion radius in mm applied to the candidate mask (per axis rounded to whole T1w voxels, round(erode_mm / voxel size), so on a 0.5 mm grid 1.0 and 1.2 mm erode the same two voxels). (VERIFY) |
 | `reference_regions.semiovale.min_component_mm3` | number | `20` | `20` | Connected components (face connectivity) of the eroded mask smaller than this many mm3 are dropped; every larger one is kept. (VERIFY) |
 | `reference_regions.semiovale.wm_probability_min` | number | `0.9` | `0.9` | Minimum subject WM probability for a voxel to be included. |
 | `reference_regions.semiovale.above_ventricles` | boolean | `true` | `true` | Keep only voxels superior to the top of the template ventricle mask (cut in template space, then warped to the T1w). |
 | `reference_regions.semiovale.min_volume_mm3` | number | `50` | `50` | Warn when the anatomical-space mask volume is below this many mm3. (VERIFY) |
 | `reference_regions.semiovale.default` | boolean | `true` | `true` | Whether the region is processed when --ref-mask-name is not given. |
+| `reference_regions.lowspillwm.type` | `"recipe"` | `"recipe"` | `"recipe"` | Always 'recipe'. |
+| `reference_regions.lowspillwm.description` | string | `"low-spill white matter"` | `"low-spill white matter"` | Optional: the region in words for the methods text (logs/CITATION.md), a lower-case noun phrase such as 'cerebellar grey matter'; the text then names the region as 'the &lt;description&gt; region' with its name in parentheses. |
+| `reference_regions.lowspillwm.recipe` | `"lowspill_wm"` | `"lowspill_wm"` | `"lowspill_wm"` | Recipe name. |
+| `reference_regions.lowspillwm.wm_probability_min` | number | `0.9` | `0.9` | Minimum subject WM probability for a voxel to be a candidate. |
+| `reference_regions.lowspillwm.psf_fwhm_mm` | number | `3.0` | `3.0` | FWHM in mm of the Gaussian point-spread function of the PET that smooths the binary structures mask into the spill-in map. (VERIFY) |
+| `reference_regions.lowspillwm.max_spill_frac` | number | `0.15` | `0.15` | Largest estimated spill-in fraction (0 to 1) of a kept WM voxel: the value of the smoothed structures mask there. (VERIFY) |
+| `reference_regions.lowspillwm.structures` | array of object | 3: `?`, `?`, `?` | 3: `?`, `?`, `?` | The grey-matter structures whose signal spills into the white matter: the union of these atlas labels in T1w space (every non-zero label of an entry without indices). |
+| `reference_regions.lowspillwm.infratentorial.atlas` | string | `"SARM1"` | `"SARM1"` | Label of an entry in 'atlases'. |
+| `reference_regions.lowspillwm.infratentorial.indices` | array of integers | `[162, 204, 279]` | `[162, 204, 279]` | Atlas index values of the infratentorial structures. |
+| `reference_regions.lowspillwm.min_component_mm3` | number | `20` | `20` | Connected components (face connectivity) of the kept WM smaller than this many mm3 are dropped. (VERIFY) |
+| `reference_regions.lowspillwm.min_volume_mm3` | number | `50` | `50` | Optional: warn when the anatomical-space mask volume is below this many mm3. |
+| `reference_regions.lowspillwm.default` | boolean | `true` | `true` | Whether the region is processed when --ref-mask-name is not given. |
 | `reference_regions.wholegmp50.type` | `"probseg"` | `"probseg"` | not set | Always 'probseg'. |
 | `reference_regions.wholegmp50.description` | string | `"probabilistic whole-brain grey matter"` | not set | Optional: the region in words for the methods text (logs/CITATION.md), a lower-case noun phrase such as 'cerebellar grey matter'; the text then names the region as 'the &lt;description&gt; region' with its name in parentheses. |
 | `reference_regions.wholegmp50.class` | one of `"GM"`, `"WM"`, `"CSF"` | `"GM"` | not set | Tissue class of the subject segmentation whose probability map is thresholded. |
@@ -1202,7 +1218,9 @@ Defaults below are the built-in ones (no `--config` file, `--species auto`). Fla
 
 ### Options for reference mask generation
 
-- `--ref-mask-name REGION`: Predefined reference region (species definition); repeat the flag for several regions (choices: cerebellum, wholegm, semiovale, wholegmp50). Not defined for every bundled species: wholegmp50; a participant whose species lacks a requested region stops the run before anything is written. Default: each participant's species' defaults: cerebellum wholegm semiovale for every bundled species.
+- `--ref-mask-name REGION`: Predefined reference region (species definition); repeat the flag for several regions (choices: cerebellum, wholegm, semiovale, lowspillwm, wholegmp50). Not defined for every bundled species: wholegmp50; a participant whose species lacks a requested region stops the run before anything is written. Default: each participant's species' defaults: cerebellum wholegm semiovale lowspillwm for every bundled species.
+- `--lowspillwm-fwhm MM` (also `--lowspillwm_fwhm`): FWHM in mm of the PET point-spread function used by the lowspillwm reference region (low-spill white matter): the grey-matter mask is smoothed by it to estimate the spill-in of each white-matter voxel (species setting reference_regions.lowspillwm.psf_fwhm_mm). Set it to your scanner's measured resolution. Default: each participant's species' value: 3 for every bundled species.
+- `--lowspillwm-spill-threshold FRACTION` (also `--lowspillwm_spillthreshold`): Largest estimated grey-matter spill-in fraction (0 to 1) of a white-matter voxel kept in the lowspillwm reference region (species setting reference_regions.lowspillwm.max_spill_frac). Lower is purer and smaller. Default: each participant's species' value: 0.15 for every bundled species.
 
 ### Specific options for FreeSurfer preprocessing
 

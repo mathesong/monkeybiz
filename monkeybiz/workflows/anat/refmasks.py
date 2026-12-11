@@ -19,6 +19,19 @@ Every definition lives in ``species.reference_regions`` (never in code):
   bundled species definitions give no ``cerebrum``: no NMT v2 atlas labels the cerebral
   white matter (SARM level 1 ``tel`` holds 4 % of it, which leaves the recipe empty), and
   everything above the ventricles is supratentorial in the template anyway.
+* ``type: recipe, recipe: lowspill_wm`` (white matter with little grey-matter spill-in,
+  :func:`lowspill_wm_mask`): the subject WM voxels (probability >= ``wm_probability_min``)
+  outside the ``structures`` (the union of their atlas labels: the subject grey matter
+  and the template atlases' cortex and nuclei), where the binary structures mask
+  smoothed by a Gaussian of ``psf_fwhm_mm`` FWHM (the PET's point-spread function) is at
+  most ``max_spill_frac``: the fraction of a voxel's PET signal estimated to come from
+  grey matter. A candidate whose nearest labelled structure (among the structures'
+  template atlases) is one of the ``infratentorial`` labels (midbrain, cerebellum, pons,
+  medulla) is left out, so no cerebellar or brainstem white matter is kept. Every
+  face-connected component of at least ``min_component_mm3`` is kept. Unlike the
+  semiovale recipe there is no plane cut and no erosion, so the thin and isolated white
+  matter under the cortex is kept wherever the spill-in is low. The bundled species use
+  3 mm FWHM and 15 % (VERIFY: set the FWHM to your scanner's measured resolution).
 * ``type: probseg`` (option; :func:`probseg_mask`): the subject posterior probability of
   one tissue class (``class``: GM, WM or CSF, the ``label-<class>_probseg`` image) at
   least ``min_probability``, on the T1w grid like the ``labels`` type. For example
@@ -76,7 +89,7 @@ from monkeybiz.workflows.anat.atlases import atlas_entries, init_label_warp, is_
 from monkeybiz.workflows.anat.segmentation import tissue_classes
 
 OUTPUT_FIELDS = ["refs", "mask", "morph", "qc_json", "warnings_json"]
-RECIPES = ("semiovale",)
+RECIPES = ("semiovale", "lowspill_wm")
 WM_CLASS = "WM"  # tissue LUT name of the class whose probseg the semiovale recipe uses
 
 
@@ -91,12 +104,15 @@ def ref_morph_name(ref: str) -> str:
 
 
 def region_atlases(definition) -> list[str]:
-    """Atlas labels a reference-region definition refers to (none for a recipe without
-    a ``cerebrum``, nor for a probability threshold)."""
+    """Atlas labels a reference-region definition refers to (none for a semiovale recipe
+    without a ``cerebrum``, nor for a probability threshold)."""
     if definition.type == "labels":
         return [definition.atlas]
     if definition.type == "probseg":
         return []
+    if definition.recipe == "lowspill_wm":
+        atlases = [s["atlas"] for s in definition.structures]
+        return list(dict.fromkeys([*atlases, definition.infratentorial["atlas"]]))
     cerebrum = definition.get("cerebrum")
     return [cerebrum["atlas"]] if cerebrum else []
 
@@ -248,6 +264,77 @@ def semiovale_mask(
     return mask, info
 
 
+#: FWHM to Gaussian sigma: FWHM = 2 sqrt(2 ln 2) sigma.
+FWHM_TO_SIGMA = 1.0 / (2.0 * np.sqrt(2.0 * np.log(2.0)))
+
+
+def lowspill_wm_mask(
+    wm_prob: np.ndarray,
+    structures: np.ndarray,
+    labelled: np.ndarray,
+    infratentorial: np.ndarray,
+    affine: np.ndarray,
+    *,
+    wm_probability_min: float,
+    psf_fwhm_mm: float,
+    max_spill_frac: float,
+    min_component_mm3: float,
+) -> tuple[np.ndarray, dict]:
+    """White matter with little grey-matter spill-in, on one grid (module docstring).
+
+    Steps: ``wm_prob >= wm_probability_min`` outside ``structures``; the spill-in map is
+    ``structures`` (0/1) smoothed by a Gaussian of ``psf_fwhm_mm`` FWHM (per axis in
+    voxels from ``affine``; outside the image counts as no structure); a candidate is
+    kept where the map is at most ``max_spill_frac``; a candidate whose nearest
+    ``labelled`` voxel (Euclidean, in mm) is ``infratentorial`` is dropped; every
+    face-connected component of at least ``min_component_mm3`` is kept.
+
+    Args:
+        wm_prob: Subject WM probability map.
+        structures: Boolean mask of the grey-matter structures.
+        labelled: Boolean mask of the labelled voxels the nearest structure is chosen
+            among (the structures' template atlases).
+        infratentorial: Boolean mask of the infratentorial labels (within ``labelled``).
+        affine: Voxel-to-world (RAS+) affine shared by all inputs.
+        wm_probability_min: WM probability threshold.
+        psf_fwhm_mm: FWHM of the Gaussian point-spread function, mm.
+        max_spill_frac: Largest spill-in fraction kept.
+        min_component_mm3: Smallest component kept, in mm3.
+
+    Returns:
+        ``(mask, info)``: boolean mask and a dict with the voxel counts after each step
+        (``n_wm``, ``n_low_spill``, ``n_supratentorial``, ``n_kept``), the number of
+        components kept (``n_components``) and the spill-in fraction over the kept voxels
+        (``spill_mean``, ``spill_max``; None when the mask is empty).
+    """
+    from scipy import ndimage
+
+    affine = np.asarray(affine, dtype=float)
+    zooms = np.sqrt((affine[:3, :3] ** 2).sum(axis=0))
+    structures = np.asarray(structures, dtype=bool)
+    mask = (np.asarray(wm_prob) >= wm_probability_min) & ~structures
+    info: dict = {"n_wm": int(mask.sum())}
+    sigma = psf_fwhm_mm * FWHM_TO_SIGMA / zooms
+    spill = ndimage.gaussian_filter(structures.astype(np.float32), sigma=sigma, mode="constant")
+    mask &= spill <= max_spill_frac
+    info["n_low_spill"] = int(mask.sum())
+    labelled = np.asarray(labelled, dtype=bool)
+    infratentorial = np.asarray(infratentorial, dtype=bool) & labelled
+    if infratentorial.any() and mask.any():
+        nearest = ndimage.distance_transform_edt(
+            ~labelled, sampling=zooms, return_distances=False, return_indices=True
+        )
+        mask &= ~infratentorial[tuple(nearest)]
+    info["n_supratentorial"] = int(mask.sum())
+    voxel_mm3 = float(np.prod(zooms))
+    mask, info["n_components"] = components_at_least(mask, min_component_mm3 / voxel_mm3)
+    info["n_kept"] = int(mask.sum())
+    kept = spill[mask]
+    info["spill_mean"] = float(kept.mean()) if kept.size else None
+    info["spill_max"] = float(kept.max()) if kept.size else None
+    return mask, info
+
+
 def probseg_mask(probability: np.ndarray, min_probability: float) -> np.ndarray:
     """``type: probseg``: the voxels whose posterior probability is at least
     ``min_probability`` (boolean)."""
@@ -340,7 +427,8 @@ def init_refmasks_wf(
     keys = [a.label for a in template_atlases]
     images = [str(template_path(cfg, a.file, tpl.atlas_res_index)) for a in template_atlases]
     out_names = [f"space-T1w_seg-{a.label}_dseg.nii.gz" for a in template_atlases]
-    cut = any(regions[n].type == "recipe" and regions[n].above_ventricles for n in ref_names)
+    cut = any(regions[n].type == "recipe" and regions[n].get("above_ventricles")
+              for n in ref_names)  # fmt: skip
     class_names = [n for _, n in tissue_classes(cfg)]
 
     from monkeybiz.utils.boilerplate import refs_desc
@@ -485,7 +573,11 @@ def make_refmasks(
     import numpy as np
 
     from monkeybiz.workflows.anat.morph import compute_morph
-    from monkeybiz.workflows.anat.refmasks import probseg_mask, semiovale_mask
+    from monkeybiz.workflows.anat.refmasks import (
+        lowspill_wm_mask,
+        probseg_mask,
+        semiovale_mask,
+    )
 
     ref_img = nib.load(reference)
     shape, affine = ref_img.shape[:3], ref_img.affine
@@ -511,7 +603,30 @@ def make_refmasks(
             index = list(class_names or []).index(d["class"])
             mask = probseg_mask(load(probseg[index], np.float32), d["min_probability"])
             info = {"class": d["class"], "min_probability": float(d["min_probability"])}
-        else:  # recipe: semiovale (the only one; checked when the workflow is built)
+        elif d["recipe"] == "lowspill_wm":
+            structures = np.zeros(shape, dtype=bool)
+            labelled = np.zeros(shape, dtype=bool)
+            for entry in d["structures"]:
+                values = np.rint(load(paths[entry["atlas"]], np.float64)).astype(np.int64)
+                part = np.isin(values, entry["indices"]) if entry.get("indices") else values > 0
+                structures |= part
+                if entry["atlas"] not in subject_labels:
+                    labelled |= values > 0
+            infra = d["infratentorial"]
+            infra_values = np.rint(load(paths[infra["atlas"]], np.float64)).astype(np.int64)
+            labelled |= infra_values > 0
+            mask, info = lowspill_wm_mask(
+                load(probseg[wm_index], np.float32),
+                structures,
+                labelled,
+                np.isin(infra_values, infra["indices"]),
+                affine,
+                wm_probability_min=d["wm_probability_min"],
+                psf_fwhm_mm=d["psf_fwhm_mm"],
+                max_spill_frac=d["max_spill_frac"],
+                min_component_mm3=d["min_component_mm3"],
+            )
+        else:  # recipe: semiovale (recipes are checked when the workflow is built)
             wm_prob = load(probseg[wm_index], np.float32)
             cerebrum = None
             if d.get("cerebrum"):

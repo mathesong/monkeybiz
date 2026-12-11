@@ -473,6 +473,16 @@ def _region_sentence(cfg: MonkeybizConfig, name: str) -> str:
     if region.type == "probseg":
         return (f"{subject} was the set of voxels whose subject {region['class']} "
                 f"probability was at least {float(region.min_probability):g}.")
+    if region.recipe == "lowspill_wm":
+        return (f"{subject} was the white matter with little grey-matter spill-in: the "
+                "voxels with a subject WM probability of at least "
+                f"{float(region.wm_probability_min):g}, outside the grey-matter structures "
+                "(the subject's grey matter and the cortical and subcortical atlas labels), "
+                "where the binary structures mask smoothed by a Gaussian point-spread "
+                f"function of {float(region.psf_fwhm_mm):g} mm FWHM was at most "
+                f"{float(region.max_spill_frac):g}. White matter closest to the midbrain, "
+                "cerebellum, pons or medulla was excluded, and every connected component of "
+                f"at least {float(region.min_component_mm3):g} mm³ was kept.")
     # recipe (semiovale)
     cerebrum = region.get("cerebrum")
     within = ""

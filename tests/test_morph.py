@@ -15,6 +15,7 @@ from monkeybiz.workflows.anat.refmasks import (
     components_at_least,
     erode,
     erosion_element,
+    lowspill_wm_mask,
     semiovale_mask,
     supraventricular_mask,
     world_z,
@@ -328,3 +329,63 @@ def test_probseg_region_schema(tmp_path):
         path.write_text(yaml.safe_dump(data))
         with pytest.raises(ConfigError, match="gmp"):
             load_config(path)
+
+
+# ---- low-spill white matter array logic ---------------------------------------------
+
+EYE = np.eye(4)
+
+
+def _lowspill_phantom():
+    """A 40 mm cube of WM with a 4 mm cortex slab at i < 4, a cerebellum at i >= 34
+    (infratentorial) and a cortex label next to the WM's other end."""
+    shape = (40, 20, 20)
+    structures = _box((0, 0, 0), (4, 20, 20), shape) | _box((34, 0, 0), (40, 20, 20), shape)
+    wm_prob = np.where(structures, 0.0, 0.95).astype(np.float32)
+    labelled = structures.copy()
+    infra = _box((34, 0, 0), (40, 20, 20), shape)
+    return wm_prob, structures, labelled, infra
+
+
+def _run(max_spill=0.15, fwhm=3.0, **kw):
+    wm_prob, structures, labelled, infra = _lowspill_phantom()
+    args = {"wm_probability_min": 0.9, "psf_fwhm_mm": fwhm, "max_spill_frac": max_spill,
+            "min_component_mm3": 20.0, **kw}  # fmt: skip
+    return lowspill_wm_mask(wm_prob, structures, labelled, infra, EYE, **args)
+
+
+def test_lowspill_drops_wm_near_grey_matter_and_infratentorial():
+    mask, info = _run()
+    i = np.flatnonzero(mask[:, 10, 10])  # the centre line: the image edge adds no spill
+    # A 3 mm FWHM spills more than 15 % within about 2 mm of the slab: none kept there
+    assert i.min() >= 5
+    # The WM nearest to the cerebrum's cortex slab is kept, that nearest to the cerebellum
+    # (i >= 19, the midpoint between the two labelled blocks) is not
+    assert i.max() <= 18
+    assert info["n_kept"] == int(mask.sum()) > 0 and info["spill_max"] <= 0.15
+    assert info["n_wm"] >= info["n_low_spill"] >= info["n_supratentorial"] >= info["n_kept"]
+
+
+def test_lowspill_threshold_and_fwhm_change_the_size():
+    small, _ = _run(max_spill=0.05)
+    large, _ = _run(max_spill=0.30)
+    sharp, _ = _run(max_spill=0.05, fwhm=1.5)
+    base, _ = _run()
+    assert small.sum() < base.sum() < large.sum()
+    assert sharp.sum() > small.sum()  # a sharper PSF spills less at the same limit
+    assert not (small & ~base).any()  # a lower limit keeps a subset
+
+
+def test_lowspill_without_infratentorial_labels_keeps_both_ends():
+    wm_prob, structures, labelled, _ = _lowspill_phantom()
+    mask, info = lowspill_wm_mask(
+        wm_prob, structures, labelled, np.zeros_like(structures), EYE,
+        wm_probability_min=0.9, psf_fwhm_mm=3.0, max_spill_frac=0.15, min_component_mm3=20.0,
+    )  # fmt: skip
+    i = np.flatnonzero(mask[:, 10, 10])
+    assert i.min() >= 5 and i.max() >= 25
+
+
+def test_lowspill_empty_when_everything_spills():
+    mask, info = _run(max_spill=0.0, fwhm=30.0)
+    assert not mask.any() and info["spill_mean"] is None and info["spill_max"] is None

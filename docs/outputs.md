@@ -72,7 +72,7 @@ and PETFit pairs each session's TACs with these morphometry tables.
 | `sub-<label>_desc-preproc_seg-<atlas>_dseg.nii.gz` | Atlas `<atlas>` (for example `CHARM2`, `SARM2`, `tissue`) in T1w space. Template atlases are warped through the inverse normalisation with label interpolation (`GenericLabel`); `tissue` is the subject segmentation itself. |
 | `sub-<label>_desc-preproc_seg-<atlas>_dseg.tsv` | The atlas look-up table: `index`, `name`, `abbreviation`. |
 | `sub-<label>_desc-preproc_seg-<atlas>_morph.tsv` | Morphometry: `index`, `name`, `volume-mm3`, the volume of each region in T1w space. The `tissue` table has the rows `GM`, `WM`, `CSF`, `vessels` and `wholebrain` (index `n/a`, the volume of `desc-brain_mask`). |
-| `sub-<label>_label-<ref>_desc-ref_mask.nii.gz` | Reference region `<ref>` (`cerebellum`, `wholegm`, `semiovale` by default; `wholegmp50`, GM probability of at least 0.5, as an option) in T1w space. `semiovale` is the recipe of the species definition: subject WM probability of at least 0.9 above the template ventricles, eroded 1.2 mm, every piece of at least 20 mm3 kept; below 50 mm3 it is flagged (all three VERIFY). On the validation cohort it is 55 to 179 mm3 and passes every reference rule. |
+| `sub-<label>_label-<ref>_desc-ref_mask.nii.gz` | Reference region `<ref>` (`cerebellum`, `wholegm`, `semiovale`, `lowspillwm` by default; `wholegmp50`, GM probability of at least 0.5, as an option) in T1w space. `semiovale` is a recipe of the species definition: subject WM probability of at least 0.9 above the template ventricles, eroded 1.2 mm, every piece of at least 20 mm3 kept; below 50 mm3 it is flagged (all three VERIFY). `lowspillwm` is subject WM probability of at least 0.9 outside the grey-matter structures where the structures mask smoothed by the PET point-spread function (3 mm FWHM) is at most 0.15, without white matter nearest to the midbrain, cerebellum, pons or medulla, every piece of at least 20 mm3 kept (VERIFY). |
 | `sub-<label>_label-<ref>_desc-ref_morph.tsv` | Its volume in T1w space (`index`, `name`, `volume-mm3`; one row). |
 
 Every image and table has a JSON sidecar (see "Sidecar fields" below).
@@ -196,7 +196,7 @@ Depending on the file:
 | Field | On | Meaning |
 |---|---|---|
 | `Atlas`, `AtlasLevel`, `TemplateRevision` | atlas-derived files (dseg, morph, coverage, TACs, reference regions built from an atlas) | The atlas family (`CHARM`, `SARM`, `tissue`), its level (null for `tissue`) and the pinned template revision. |
-| `SegmentationMethod` | files derived from the subject segmentation (`dseg`, `probseg`, the `tissue` atlas, `wholegm` and `semiovale`) | `atropos`, or `template-prior` when the Atropos result was rejected or `--no-atropos` was given. |
+| `SegmentationMethod` | files derived from the subject segmentation (`dseg`, `probseg`, the `tissue` atlas, `wholegm`, `semiovale` and `lowspillwm`) | `atropos`, or `template-prior` when the Atropos result was rejected or `--no-atropos` was given. |
 | `SourceT1wChecksum` | every anatomical file | Content checksum of the raw T1w it was made from (used to match anatomy across studies). |
 | `RegistrationCheck`, `ClipApplied` | the anatomical `from-ct_to-T1w` transform | The check of the CT to T1w registration, the CT skull interior it carries onto the T1w against the tissue-refined brain mask: `Passed`, `SkullDice` (their Dice), `VolumeRatio` (skull interior over brain mask volume), `MinSkullDice` and `VolumeRatioRange` (the species limits, `species.ct_morphology`). A failed check refuses the brain-mask clip; `ClipApplied` is whether the clip was applied (false also when a guard refused it). |
 | `T1wOrientation` | every anatomical file | The T1w orientation check: `Check` (`header`, the default, or `auto` with `--t1w-orientation auto`), `Decision` (`header`: the header fits; `rotated`: the header was corrected; `ambiguous` or `failed`: the header was kept with a warning; `not checked`), `AppliedRotation` (the 3x3 rotation R applied to the header, true world = R @ header world, or null) and `Margin` (the full-domain MI margin of the decision). |
@@ -288,7 +288,9 @@ Per session (or per subject for anatomy-only runs), in `sub-<label>/[ses-<label>
     with their registration's final MI (`mi`), their full-domain MI (`full_domain_mi`,
     null when it could not be computed), snapped rotation and crop centre);
   - `anat_wf.refmasks_wf`: volume and voxel count of each reference region, its minimum
-    volume, and for `semiovale` the size after each step of the recipe;
+    volume, and for `semiovale` and `lowspillwm` the size after each step of the
+    recipe (for `lowspillwm` also the mean and largest spill-in fraction of the kept
+    voxels, `spill_mean` and `spill_max`);
   - `anat_wf.anat_reuse` (reused anatomy only): where the anatomy came from; the two
     stages above are then the source run's own QC;
   - `pet_<entities>_wf.hmc_wf`: whether HMC ran and with which settings;

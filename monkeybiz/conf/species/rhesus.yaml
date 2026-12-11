@@ -181,3 +181,25 @@ reference_regions:
     # 'tel' holds 4 % of it, which leaves this mask empty). Everything above
     # the template ventricles is supratentorial, so the superior cut is enough.
     default: true
+  # White matter with little grey-matter spill-in: supratentorial WM (probability >= 0.9)
+  # outside the grey-matter structures where the structures mask, smoothed by the PET
+  # point-spread function, is at most 15 %. No plane cut and no erosion, so the thin WM
+  # under the cortex counts wherever the spill-in is low; the WM nearest to the midbrain,
+  # cerebellum, pons or medulla (SARM level 1: mes 162, met 204, myel 279) is left out.
+  # VERIFY: psf_fwhm_mm is the PET resolution (3 mm assumed; use your scanner's measured
+  # value), and max_spill_frac 0.15 at that FWHM.
+  lowspillwm:
+    type: recipe
+    description: low-spill white matter
+    recipe: lowspill_wm
+    wm_probability_min: 0.9
+    psf_fwhm_mm: 3.0
+    max_spill_frac: 0.15
+    structures:
+      - {atlas: tissue, indices: [1]}
+      - {atlas: CHARM1}
+      - {atlas: SARM1}
+    infratentorial: {atlas: SARM1, indices: [162, 204, 279]}
+    min_component_mm3: 20
+    min_volume_mm3: 50
+    default: true

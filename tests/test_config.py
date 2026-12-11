@@ -523,6 +523,30 @@ def test_semiovale_cerebrum_must_name_a_known_atlas(tmp_path):
         load_config(path)
 
 
+def test_lowspillwm_atlases_must_be_known(tmp_path):
+    def edit(d):
+        d["reference_regions"]["lowspillwm"]["structures"][1]["atlas"] = "NOPE"
+        d["reference_regions"]["lowspillwm"]["infratentorial"]["atlas"] = "ALSO"
+
+    path = _write_species(tmp_path, edit)
+    with pytest.raises(ConfigError) as err:
+        load_config(path)
+    assert "lowspillwm.structures[1].atlas: 'NOPE'" in str(err.value)
+    assert "lowspillwm.infratentorial.atlas: 'ALSO'" in str(err.value)
+
+
+def test_lowspillwm_definition(tmp_path):
+    region = load_config("cynomolgus").species.reference_regions.lowspillwm
+    assert (region.recipe, region.psf_fwhm_mm, region.max_spill_frac) == ("lowspill_wm", 3.0, 0.15)
+    assert list(region.infratentorial.indices) == [162, 204, 279]  # SARM1 mes, met, myel
+
+    def edit(d):  # a semiovale key is not a lowspill_wm key
+        d["reference_regions"]["lowspillwm"]["erode_mm"] = 1.0
+
+    with pytest.raises(ConfigError, match="erode_mm"):
+        load_config(_write_species(tmp_path, edit))
+
+
 def test_schema_and_cross_field_errors_are_reported_together(tmp_path):
     def edit(d):
         d["head_radius_mm"] = "big"
@@ -623,7 +647,7 @@ def test_default_atlases_and_reference_regions_match_yaml():
     raw = yaml.safe_load((CONF_DIR / "species" / "cynomolgus.yaml").read_text())
     assert cfg.default_atlases == [a["label"] for a in raw["atlases"] if a["default"]]
     assert cfg.default_atlases == ["CHARM2", "SARM2", "tissue"]
-    assert cfg.default_reference_regions == ["cerebellum", "wholegm", "semiovale"]
+    assert cfg.default_reference_regions == ["cerebellum", "wholegm", "semiovale", "lowspillwm"]
     refs = cfg.species.reference_regions
     assert (refs.cerebellum.atlas, refs.cerebellum.indices) == ("SARM3", (251,))
     assert (refs.wholegm.atlas, refs.wholegm.indices) == ("tissue", (1,))

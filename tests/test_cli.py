@@ -862,6 +862,20 @@ def test_ct_starts_flag(synthetic_bids, tmp_path):
         parse_args([*base, "--ct-starts", "all"])
 
 
+def test_lowspillwm_flags(synthetic_bids, tmp_path):
+    base = [str(synthetic_bids), str(tmp_path / "out"), "participant", "-w", str(tmp_path)]
+    parse_args(base)
+    assert config.monkeybiz.overrides == {}  # the species' own values (3 mm, 0.15)
+    parse_args([*base, "--lowspillwm-fwhm", "2.5", "--lowspillwm_spillthreshold", "0.1"])
+    assert config.monkeybiz.overrides == {
+        "species.reference_regions.lowspillwm.psf_fwhm_mm": 2.5,
+        "species.reference_regions.lowspillwm.max_spill_frac": 0.1,
+    }
+    for bad in (["--lowspillwm-fwhm", "0"], ["--lowspillwm-spill-threshold", "1.5"]):
+        with pytest.raises(SystemExit):
+            parse_args([*base, *bad])
+
+
 def test_surrogate_flags_default_off(synthetic_bids, tmp_path):
     parse_args([str(synthetic_bids), str(tmp_path / "o"), "participant"])
     assert config.workflow.surrogate_anat == "off" and config.workflow.surrogate_subjects is None

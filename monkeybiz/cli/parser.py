@@ -54,6 +54,8 @@ CLI_OVERRIDES: dict[str, str] = {
     "coreg_dof": "settings.coreg.dof",
     "t1w_orientation": "settings.t1w_orientation",
     "ct_starts": "settings.ct.registration_starts",
+    "lowspillwm_fwhm": "species.reference_regions.lowspillwm.psf_fwhm_mm",
+    "lowspillwm_spill_threshold": "species.reference_regions.lowspillwm.max_spill_frac",
 }
 
 
@@ -222,6 +224,35 @@ def _config_preparser() -> argparse.ArgumentParser:
     pre = argparse.ArgumentParser(prog="monkeybiz", add_help=False, allow_abbrev=False)
     _add_config_args(pre)
     return pre
+
+
+def _positive(value: str) -> float:
+    number = float(value)
+    if not number > 0:
+        raise argparse.ArgumentTypeError(f"must be above 0, got {value}")
+    return number
+
+
+def _fraction(value: str) -> float:
+    number = float(value)
+    if not 0 <= number <= 1:
+        raise argparse.ArgumentTypeError(f"must be between 0 and 1, got {value}")
+    return number
+
+
+def _region_value(cfg: MonkeybizConfig, region: str, key: str) -> tuple[Any, str | None]:
+    """``(default, default_text)`` of a flag that sets ``key`` of reference region
+    ``region``: the species' value, or under ``--species auto`` none (each
+    participant's species' value, named in the help)."""
+    values = [c.species.reference_regions[region][key] for c in help_species(cfg)
+              if region in c.species.reference_regions]  # fmt: skip
+    if cfg.species is not None:
+        return (values[0] if values else None), None
+    if not values:
+        return None, None
+    same = all(v == values[0] for v in values)
+    detail = f"{values[0]:g} for every bundled species" if same else "per species"
+    return None, f"each participant's species' value: {detail}"
 
 
 def _species_default(values: list[list[str]]) -> tuple[Any, str | None]:
@@ -654,6 +685,34 @@ def build_parser(cfg: MonkeybizConfig | None = None) -> argparse.ArgumentParser:
            "written." if some_only else ""),
     )  # fmt: skip
     ref.default_text = ref_text
+    fwhm_default, fwhm_text = _region_value(cfg, "lowspillwm", "psf_fwhm_mm")
+    fwhm = g_refmask.add_argument(
+        "--lowspillwm-fwhm",
+        "--lowspillwm_fwhm",
+        dest="lowspillwm_fwhm",
+        type=_positive,
+        default=fwhm_default,
+        metavar="MM",
+        help="FWHM in mm of the PET point-spread function used by the lowspillwm reference "
+        "region (low-spill white matter): the grey-matter mask is smoothed by it to "
+        "estimate the spill-in of each white-matter voxel (species setting "
+        "reference_regions.lowspillwm.psf_fwhm_mm). Set it to your scanner's measured "
+        "resolution.",
+    )
+    fwhm.default_text = fwhm_text
+    spill_default, spill_text = _region_value(cfg, "lowspillwm", "max_spill_frac")
+    spill = g_refmask.add_argument(
+        "--lowspillwm-spill-threshold",
+        "--lowspillwm_spillthreshold",
+        dest="lowspillwm_spill_threshold",
+        type=_fraction,
+        default=spill_default,
+        metavar="FRACTION",
+        help="Largest estimated grey-matter spill-in fraction (0 to 1) of a white-matter "
+        "voxel kept in the lowspillwm reference region (species setting "
+        "reference_regions.lowspillwm.max_spill_frac). Lower is purer and smaller.",
+    )
+    spill.default_text = spill_text
 
     g_fs = parser.add_argument_group("Specific options for FreeSurfer preprocessing")
     g_fs.add_argument(
@@ -760,6 +819,8 @@ def cli_overrides(opts: argparse.Namespace, cfg: MonkeybizConfig) -> dict[str, A
     out = {}
     for dest, dotted in CLI_OVERRIDES.items():
         value = getattr(opts, dest)
+        if value is None:  # not given, and no configured value to differ from
+            continue
         if dotted.startswith("species.") and cfg.species is None:
             if value:
                 out[dotted] = value

@@ -409,20 +409,24 @@ def test_refmasks_wf_builds():
 
     anat = init_anat_preproc_wf(CFG)
     refs = CFG.default_reference_regions
-    assert refs == ["cerebellum", "wholegm", "semiovale"]
+    assert refs == ["cerebellum", "wholegm", "semiovale", "lowspillwm"]
     # Atlases needed for masks only (not in the default --seg list) are warped here.
-    # The semiovale recipe has no cerebrum atlas any more.
-    assert required_atlases(CFG, refs) == ["SARM3", "tissue"]
-    assert "SARM3" not in CFG.default_atlases
+    # The semiovale recipe has no cerebrum atlas; lowspillwm's structures are the
+    # subject GM and the level-1 CHARM and SARM labels.
+    assert required_atlases(CFG, refs) == ["SARM3", "tissue", "CHARM1", "SARM1"]
+    assert not {"SARM3", "CHARM1", "SARM1"} & set(CFG.default_atlases)
 
     wf = init_refmasks_wf(CFG, refs, anat.registry)
     assert set(wf.get_node("outputnode").outputs.copyable_trait_names()) == set(OUTPUT_FIELDS)
     warp = wf.get_node("warp_labels")
     assert warp.inputs.interpolation == "GenericLabel"
     assert warp.inputs.invert_transform_flags == [False]
-    assert warp.inputs.output_image == ["space-T1w_seg-SARM3_dseg.nii.gz"]
+    assert warp.inputs.output_image == [f"space-T1w_seg-{a}_dseg.nii.gz"
+                                        for a in ("SARM3", "CHARM1", "SARM1")]  # fmt: skip
     build = wf.get_node("make_refmasks")
-    assert build.inputs.image_keys == ["SARM3"]
+    assert build.inputs.image_keys == ["SARM3", "CHARM1", "SARM1"]
+    lowspill = dict(build.inputs.refs)["lowspillwm"]
+    assert (lowspill["psf_fwhm_mm"], lowspill["max_spill_frac"]) == (3.0, 0.15)
     # The superior cut is made in template space and warped like a label image.
     supra = wf.get_node("supraventricular_mask")
     ventricles = CFG.species.template.ventricle_mask
@@ -441,6 +445,11 @@ def test_refmasks_wf_builds():
     # the definition without its methods-text description (never a node input)
     assert semiovale == {k: v for k, v in CFG.species.reference_regions.semiovale.to_dict().items()
                          if k != "description"}  # fmt: skip
+
+    # lowspillwm alone: no superior cut, its two template atlases warped.
+    alone = init_refmasks_wf(CFG, ["lowspillwm"], anat.registry)
+    assert "supraventricular_mask" not in alone.list_node_names()
+    assert alone.get_node("make_refmasks").inputs.image_keys == ["CHARM1", "SARM1"]
 
     # wholegm alone needs no template image.
     gm_only = init_refmasks_wf(CFG, ["wholegm"], anat.registry)

@@ -664,7 +664,13 @@ The procedure that leads here is in [surrogate.md](surrogate.md).
   voxels, coverage 0.7), so run-to-run variation can flag it. A small reference
   region gives a rougher TAC (an advisory); change the erosion
   (`species.reference_regions.semiovale.erode_mm`, for example in the config file's
-  `species` group) for a larger region.
+  `species` group) for a larger region, or use the low-spill white matter region
+  (`lowspillwm`), several times larger at a similar spill-in.
+- **`lowspillwm` depends on the PET resolution.** Its spill-in estimate smooths the
+  grey-matter mask by a Gaussian of `--lowspillwm-fwhm` (3 mm by default, VERIFY), and
+  keeps white matter whose estimate is at most `--lowspillwm-spill-threshold` (0.15).
+  A larger FWHM or a lower threshold gives a purer, smaller region. Set the FWHM to your
+  scanner's measured resolution for the reconstruction used.
 - **The contrast check is a gross-failure check only.** It flags a registration that
   missed the brain, not one that is 1 to 2 cm off.
 - **Sessions without a CT carry a warning** by design: nothing checks their

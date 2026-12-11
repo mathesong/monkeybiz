@@ -154,11 +154,16 @@ def ref_metadata(cfg: MonkeybizConfig, ref: str) -> dict:
     """Atlas fields of a reference region: those of the atlas its definition uses.
 
     A recipe without a ``cerebrum`` atlas is built from the subject segmentation only,
-    so it takes the fields of the subject atlas (``tissue``).
+    so it takes the fields of the subject atlas (``tissue``), as does the ``lowspill_wm``
+    recipe: its voxels are subject white matter, the template atlases only say where the
+    grey matter is.
     """
     from monkeybiz.workflows.anat.refmasks import region_atlases
 
-    atlases = region_atlases(cfg.species.reference_regions[ref])
+    definition = cfg.species.reference_regions[ref]
+    atlases = region_atlases(definition)
+    if definition.type == "recipe" and definition.recipe == "lowspill_wm":
+        atlases = []
     if not atlases:
         atlases = [a.label for a in cfg.species.atlases if is_subject_atlas(a)][:1]
     (atlas,) = atlases

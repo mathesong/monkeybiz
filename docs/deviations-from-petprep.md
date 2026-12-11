@@ -628,7 +628,13 @@ does, what monkeybiz does and why.
   subject posterior of one class (`class` GM, WM or CSF, at least `min_probability`);
   the cynomolgus definition defines `wholegmp50` (not a default) to compare with the
   hard-label `wholegm` (not `wholegm_p50`: region names are BIDS labels, letters and
-  digits only). Every reference TAC records its roughness (`Roughness`, the RMS of
+  digits only). A second recipe, `lowspill_wm` (the default region `lowspillwm`), keeps
+  the subject white matter whose estimated grey-matter spill-in is low: the binary
+  grey-matter structures (subject GM, CHARM and SARM level 1) are smoothed by a Gaussian
+  of `psf_fwhm_mm` (3 mm, `--lowspillwm-fwhm`) and white matter at most
+  `max_spill_frac` (0.15, `--lowspillwm-spill-threshold`) is kept, without the white
+  matter nearest to the midbrain, cerebellum, pons or medulla (SARM level 1); no plane
+  cut and no erosion. Every reference TAC records its roughness (`Roughness`, the RMS of
   the second differences over the mean after `settings.late_frames.after_s`), with an
   advisory above `settings.late_frames.max_roughness` (shown, not counted as a warning: a
   reference TAC can be smoothed before modelling and is often not used when blood data

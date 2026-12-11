@@ -369,15 +369,37 @@ GROUPS = [{'title': 'Options for filtering BIDS queries',
   'options': [{'flags': ['--ref-mask-name'],
                'nargs': None,
                'metavar': 'REGION',
-               'choices': ['cerebellum', 'wholegm', 'semiovale', 'wholegmp50'],
+               'choices': ['cerebellum', 'wholegm', 'semiovale', 'lowspillwm', 'wholegmp50'],
                'open_choices': True,
                'help': 'Predefined reference region (species definition); repeat the flag for '
-                       'several regions (choices: cerebellum, wholegm, semiovale, '
+                       'several regions (choices: cerebellum, wholegm, semiovale, lowspillwm, '
                        'wholegmp50). Not defined for every bundled species: wholegmp50; a '
                        'participant whose species lacks a requested region stops the run '
                        'before anything is written. Choices: cerebellum, wholegm, semiovale, '
-                       "wholegmp50. Default: each participant's species' defaults: cerebellum "
-                       'wholegm semiovale for every bundled species.'}]},
+                       "lowspillwm, wholegmp50. Default: each participant's species' "
+                       'defaults: cerebellum wholegm semiovale lowspillwm for every bundled '
+                       'species.'},
+              {'flags': ['--lowspillwm-fwhm', '--lowspillwm_fwhm'],
+               'nargs': None,
+               'metavar': 'MM',
+               'choices': None,
+               'open_choices': False,
+               'help': 'FWHM in mm of the PET point-spread function used by the lowspillwm '
+                       'reference region (low-spill white matter): the grey-matter mask is '
+                       'smoothed by it to estimate the spill-in of each white-matter voxel '
+                       '(species setting reference_regions.lowspillwm.psf_fwhm_mm). Set it to '
+                       "your scanner's measured resolution. Default: each participant's "
+                       "species' value: 3 for every bundled species."},
+              {'flags': ['--lowspillwm-spill-threshold', '--lowspillwm_spillthreshold'],
+               'nargs': None,
+               'metavar': 'FRACTION',
+               'choices': None,
+               'open_choices': False,
+               'help': 'Largest estimated grey-matter spill-in fraction (0 to 1) of a '
+                       'white-matter voxel kept in the lowspillwm reference region (species '
+                       'setting reference_regions.lowspillwm.max_spill_frac). Lower is purer '
+                       "and smaller. Default: each participant's species' value: 0.15 for "
+                       'every bundled species.'}]},
  {'title': 'Other options',
   'options': [{'flags': ['-v', '--verbose'],
                'nargs': 0,

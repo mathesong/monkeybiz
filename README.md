@@ -156,7 +156,9 @@ coarse to fine), the SARM atlas (subcortex, levels 1 to 6) and the subject's tis
 segmentation. The defaults are `CHARM2`, `SARM2` and `tissue`; `--seg` chooses others.
 [docs/atlases.md](docs/atlases.md) explains how to choose a level and shows the region
 hierarchy. The default reference regions are cerebellar grey matter, whole-brain grey
-matter and a centrum semiovale approximation; `--ref-mask-name` chooses among them (see
+matter, a centrum semiovale approximation and low-spill white matter (white matter with
+little estimated grey-matter spill-in, for a PET resolution set with `--lowspillwm-fwhm`);
+`--ref-mask-name` chooses among them (see
 [docs/usage.md](docs/usage.md#choosing-atlases-and-reference-regions)).
 
 ## Reusing anatomy across studies, and anatomy-only runs
@@ -175,7 +177,9 @@ a logged reason. See [docs/usage.md](docs/usage.md#reusing-anatomical-derivative
   carry a warning because nothing checks their coregistration independently: look at
   the PET-on-T1w panel of their report.
 - The centrum semiovale reference region is small after erosion; check its size and the
-  smoothness of its TAC in the report (see
+  smoothness of its TAC in the report, and compare it with the larger low-spill white
+  matter region (`lowspillwm`), whose PET resolution (`--lowspillwm-fwhm`, 3 mm by
+  default) should be your scanner's (see
   [docs/reports.md](docs/reports.md#rough-reference-tac)).
 - A late activity that rises over the scan is expected after a bolus infusion
   (`ModeOfAdministration: bolus-infusion`); monkeybiz does not check for it.
